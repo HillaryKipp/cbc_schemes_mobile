@@ -36,68 +36,10 @@ class SupabaseService {
     }
   }
 
-  /// Sign Up with Email and Password
-  Future<AuthResponse?> signUpWithEmail(
-    String email,
-    String password, {
-    String? fullName,
-    String? schoolName,
-    String? tscNumber,
-  }) async {
-    if (!_isInitialized) {
-      // Local fallback account storage
-      final localAccount = {
-        'id': 'local-${DateTime.now().millisecondsSinceEpoch}',
-        'email': email.trim().toLowerCase(),
-        'full_name': fullName ?? 'Teacher',
-        'school_name': schoolName ?? '',
-        'tsc_number': tscNumber ?? '',
-        'created_at': DateTime.now().toIso8601String(),
-      };
-      await GuestStorageService.instance.saveUserAccount(localAccount);
-      if (schoolName != null || fullName != null || tscNumber != null) {
-        await GuestStorageService.instance.saveTeacherProfile(
-          schoolName: schoolName,
-          teacherName: fullName,
-          tscNumber: tscNumber,
-        );
-      }
-      return null;
-    }
-
-    try {
-      final res = await client.auth.signUp(
-        email: email.trim(),
-        password: password,
-        data: {
-          'full_name': fullName,
-          'school_name': schoolName,
-          'tsc_number': tscNumber,
-        },
-      );
-      return res;
-    } catch (e) {
-      debugPrint('Error signing up with email: $e');
-      rethrow;
-    }
-  }
-
-  /// Sign In with Email and Password
+  /// Sign In with Email and Password (for Admins)
   Future<AuthResponse?> signInWithEmail(String email, String password) async {
     if (!_isInitialized) {
-      final local = GuestStorageService.instance.getUserAccount();
-      if (local != null && local['email'] == email.trim().toLowerCase()) {
-        return null;
-      }
-      // Create/sign into local account
-      final localAccount = {
-        'id': 'local-${DateTime.now().millisecondsSinceEpoch}',
-        'email': email.trim().toLowerCase(),
-        'full_name': 'Teacher',
-        'created_at': DateTime.now().toIso8601String(),
-      };
-      await GuestStorageService.instance.saveUserAccount(localAccount);
-      return null;
+      throw Exception('Supabase is not initialized. Please connect to the internet.');
     }
 
     try {
@@ -123,27 +65,44 @@ class SupabaseService {
     }
   }
 
+  /// Reset password for email
+  Future<void> resetPasswordForEmail(String email) async {
+    if (!_isInitialized) {
+      throw Exception('Supabase is not initialized. Please connect online.');
+    }
+    await client.auth.resetPasswordForEmail(
+      email.trim(),
+      redirectTo: kIsWeb ? null : AppConfig.authRedirectUri,
+    );
+  }
+
   /// Check if current user is an Admin via user_roles table or admin email
   Future<bool> checkIsAdmin() async {
-    final email = currentUser?.email ?? GuestStorageService.instance.getUserAccount()?['email'];
-    if (email?.toLowerCase() == AppConfig.adminEmail.toLowerCase()) {
-      return true;
-    }
-    if (!_isInitialized || currentUser == null) return false;
-    try {
-      final response = await client
-          .from('user_roles')
-          .select('role')
-          .eq('user_id', currentUser!.id)
-          .maybeSingle();
-
-      if (response != null && response['role'] == 'admin') {
-        return true;
+    final user = currentUser;
+    if (user != null && _isInitialized) {
+      try {
+        final adminRole = await client
+            .from('user_roles')
+            .select('role')
+            .eq('user_id', user.id)
+            .eq('role', 'admin')
+            .maybeSingle();
+        final bool isAdmin = adminRole != null;
+        if (isAdmin) return true;
+      } catch (e) {
+        debugPrint('Error checking admin role in user_roles: $e');
       }
-      return false;
-    } catch (e) {
-      debugPrint('Error checking admin role: $e');
-      return false;
+
+      final email = user.email;
+      if (email != null) {
+        final lowerEmail = email.toLowerCase().trim();
+        if (AppConfig.adminEmails.contains(lowerEmail) ||
+            lowerEmail == AppConfig.adminEmail.toLowerCase()) {
+          return true;
+        }
+      }
     }
+
+    return false;
   }
 }

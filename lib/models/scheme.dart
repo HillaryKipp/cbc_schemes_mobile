@@ -75,7 +75,9 @@ class Scheme {
       updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at']) : null,
       gradeName: json['grades'] != null ? json['grades']['name'] as String? : json['grade_name'] as String?,
       subjectName: json['subjects'] != null ? json['subjects']['name'] as String? : json['subject_name'] as String?,
-      referenceBookTitle: json['reference_books'] != null ? json['reference_books']['title'] as String? : json['reference_book_title'] as String?,
+      referenceBookTitle: json['reference_books'] != null
+          ? (json['reference_books']['title'] ?? json['reference_books']['name'] ?? json['reference_books']['book_name']) as String?
+          : json['reference_book_title'] as String?,
       rows: rows ?? (json['scheme_rows'] as List<dynamic>?)?.map((r) => SchemeRow.fromJson(r as Map<String, dynamic>)).toList() ?? [],
     );
   }

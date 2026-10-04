@@ -190,7 +190,7 @@ class SchemeSyncService {
     try {
       final res = await _supabase.client
           .from('schemes')
-          .select('*, grades(name), subjects(name), reference_books(title), scheme_rows(*)')
+          .select('*, grades(name), subjects(name), reference_books(*), scheme_rows(*)')
           .order('created_at', ascending: false);
 
       return (res as List).map((json) => Scheme.fromJson(json as Map<String, dynamic>)).toList();
@@ -211,7 +211,7 @@ class SchemeSyncService {
       try {
         final res = await _supabase.client
             .from('schemes')
-            .select('*, grades(name), subjects(name), reference_books(title), scheme_rows(*)')
+            .select('*, grades(name), subjects(name), reference_books(*), scheme_rows(*)')
             .eq('id', schemeId)
             .maybeSingle();
 

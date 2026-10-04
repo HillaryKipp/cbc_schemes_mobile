@@ -77,12 +77,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       CircleAvatar(
                         radius: 22,
-                        backgroundColor: authProvider.isGuest
+                        backgroundColor: authProvider.isAdmin
                             ? const Color(0xFFFEF3C7)
                             : AppTheme.primaryEmerald.withValues(alpha: 0.12),
                         child: Icon(
-                          authProvider.isGuest ? Icons.person_outline : Icons.verified_user_rounded,
-                          color: authProvider.isGuest ? AppTheme.accentGold : AppTheme.primaryEmerald,
+                          authProvider.isAdmin ? Icons.admin_panel_settings_rounded : Icons.school_rounded,
+                          color: authProvider.isAdmin ? AppTheme.accentGold : AppTheme.primaryEmerald,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -91,13 +91,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              authProvider.isGuest ? 'Guest Mode (Offline)' : 'Signed In',
+                              authProvider.isAdmin ? 'Administrator' : 'Teacher Mode',
                               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark),
                             ),
                             Text(
-                              authProvider.isGuest
-                                  ? 'Schemes saved locally on device'
-                                  : authProvider.userEmail,
+                              authProvider.isAdmin
+                                  ? authProvider.userEmail
+                                  : 'Schemes saved locally on device (no account needed)',
                               style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
                             ),
                           ],
@@ -108,16 +108,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
-                    child: authProvider.isGuest
+                    child: authProvider.isAdmin
                         ? OutlinedButton.icon(
-                            onPressed: () => AuthModal.show(context),
-                            icon: const Icon(Icons.login_rounded, size: 18),
-                            label: const Text('Sign In / Create Account'),
-                          )
-                        : OutlinedButton.icon(
                             onPressed: () => authProvider.signOut(),
                             icon: const Icon(Icons.logout, size: 18, color: AppTheme.errorRed),
-                            label: const Text('Sign Out', style: TextStyle(color: AppTheme.errorRed)),
+                            label: const Text('Sign Out (Admin)', style: TextStyle(color: AppTheme.errorRed)),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: () => AuthModal.show(context),
+                            icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
+                            label: const Text('Administrator Login'),
                           ),
                   ),
                 ],

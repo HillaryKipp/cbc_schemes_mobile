@@ -2,18 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/config/theme.dart';
 import '../../../state/auth_provider.dart';
-import '../../../state/scheme_list_provider.dart';
+import '../admin/admin_screen.dart';
 
 class AuthModal extends StatefulWidget {
   final String title;
   final String message;
-  final bool initialIsSignUp;
 
   const AuthModal({
     super.key,
-    this.title = 'Account & Scheme Records',
-    this.message = 'Sign in or create an account to customize your profile, auto-fill scheme covers, and keep all your teaching records safely backed up.',
-    this.initialIsSignUp = false,
+    this.title = 'Administrator Sign In',
+    this.message = 'Sign in to access the administrator console, manage curriculum, grades, and system settings.',
   });
 
   static void show(BuildContext context, {String? title, String? message, bool isSignUp = false}) {
@@ -24,9 +22,8 @@ class AuthModal extends StatefulWidget {
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: AuthModal(
-          title: title ?? 'Account & Scheme Records',
-          message: message ?? 'Sign in or create an account to customize your profile, auto-fill scheme covers, and keep all your teaching records safely backed up.',
-          initialIsSignUp: isSignUp,
+          title: title ?? 'Administrator Sign In',
+          message: message ?? 'Sign in to access the administrator console, manage curriculum, grades, and system settings.',
         ),
       ),
     );
@@ -38,68 +35,77 @@ class AuthModal extends StatefulWidget {
 
 class _AuthModalState extends State<AuthModal> {
   final _formKey = GlobalKey<FormState>();
-  late bool _isSignUp;
 
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _fullNameController = TextEditingController();
-  final _schoolNameController = TextEditingController();
-  final _tscController = TextEditingController();
 
   bool _obscurePassword = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _isSignUp = widget.initialIsSignUp;
-  }
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
-    _fullNameController.dispose();
-    _schoolNameController.dispose();
-    _tscController.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleForgotPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter your admin email address in the field above to reset your password.'),
+          backgroundColor: AppTheme.primaryGreen,
+        ),
+      );
+      return;
+    }
+
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.resetPassword(email);
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Password reset link sent to $email. Please check your inbox.'),
+          backgroundColor: AppTheme.primaryGreen,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(auth.errorMessage ?? 'Could not send reset link. Please check your email.'),
+          backgroundColor: AppTheme.errorRed,
+        ),
+      );
+    }
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     final auth = context.read<AuthProvider>();
-    final schemeList = context.read<SchemeListProvider>();
 
-    bool success = false;
-    if (_isSignUp) {
-      success = await auth.signUpWithEmail(
-        _emailController.text.trim(),
-        _passwordController.text.trim(),
-        fullName: _fullNameController.text.trim(),
-        schoolName: _schoolNameController.text.trim(),
-        tscNumber: _tscController.text.trim(),
-      );
-    } else {
-      success = await auth.signInWithEmail(
-        _emailController.text.trim(),
-        _passwordController.text.trim(),
-      );
-    }
+    final success = await auth.signInWithEmail(
+      _emailController.text.trim(),
+      _passwordController.text.trim(),
+    );
 
     if (!mounted) return;
 
-    if (success) {
-      await schemeList.loadSchemes();
-      if (!mounted) return;
+    if (success && auth.isAdmin) {
       Navigator.pop(context);
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (c) => const AdminScreen()),
+      );
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_isSignUp ? 'Account created successfully!' : 'Welcome back! Signed in.'),
+        const SnackBar(
+          content: Text('Welcome Administrator! Navigated to Admin Dashboard.'),
           backgroundColor: AppTheme.primaryGreen,
         ),
       );
     } else {
-      final error = auth.errorMessage ?? 'Authentication failed. Please check your credentials.';
+      final error = auth.errorMessage ?? 'Authentication failed. Please verify your administrator credentials.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(error),
@@ -147,7 +153,7 @@ class _AuthModalState extends State<AuthModal> {
                     color: AppTheme.primaryGreenLight,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.school_rounded, color: AppTheme.primaryGreen, size: 24),
+                  child: const Icon(Icons.admin_panel_settings_rounded, color: AppTheme.primaryGreen, size: 24),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -155,12 +161,12 @@ class _AuthModalState extends State<AuthModal> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        _isSignUp ? 'Create Teacher Account' : 'Teacher Sign In',
+                        widget.title,
                         style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textDark),
                       ),
                       const SizedBox(height: 2),
                       const Text(
-                        'Access records & sync your schemes',
+                        'Authorized Personnel & Administrator Access',
                         style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
                       ),
                     ],
@@ -174,74 +180,7 @@ class _AuthModalState extends State<AuthModal> {
             ),
           ),
 
-          const SizedBox(height: 12),
-
-          // Tab Switcher
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Container(
-              height: 42,
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => setState(() => _isSignUp = false),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: !_isSignUp ? Colors.white : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: !_isSignUp
-                              ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4, offset: const Offset(0, 1))]
-                              : null,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          'Sign In',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: !_isSignUp ? FontWeight.w700 : FontWeight.w500,
-                            color: !_isSignUp ? AppTheme.primaryGreen : AppTheme.textMuted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => setState(() => _isSignUp = true),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: _isSignUp ? Colors.white : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: _isSignUp
-                              ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4, offset: const Offset(0, 1))]
-                              : null,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          'Create Account',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: _isSignUp ? FontWeight.w700 : FontWeight.w500,
-                            color: _isSignUp ? AppTheme.primaryGreen : AppTheme.textMuted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
           // Form Body
           Flexible(
@@ -252,63 +191,67 @@ class _AuthModalState extends State<AuthModal> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (_isSignUp) ...[
-                      // Full Name
-                      const Text('Full Name', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
-                      const SizedBox(height: 6),
-                      TextFormField(
-                        controller: _fullNameController,
-                        decoration: const InputDecoration(
-                          hintText: 'e.g. Tr. Jane Doe',
-                          prefixIcon: Icon(Icons.person_outline, size: 20),
-                        ),
-                        validator: (val) {
-                          if (_isSignUp && (val == null || val.trim().isEmpty)) {
-                            return 'Please enter your name';
-                          }
-                          return null;
-                        },
+                    // Teacher notice banner
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0FDF4),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFBBF7D0)),
                       ),
-                      const SizedBox(height: 12),
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.info_outline_rounded, size: 18, color: AppTheme.primaryGreen),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Teachers can generate, view, and print all schemes without an account. Sign-in is restricted to verified administrators.',
+                              style: TextStyle(fontSize: 12.5, color: Color(0xFF166534), height: 1.35),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
 
-                      // School Name
-                      const Text('School Name', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
-                      const SizedBox(height: 6),
-                      TextFormField(
-                        controller: _schoolNameController,
-                        decoration: const InputDecoration(
-                          hintText: 'e.g. Nairobi Primary School / Academy',
-                          prefixIcon: Icon(Icons.account_balance_outlined, size: 20),
+                    if (authProvider.errorMessage != null) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline, size: 18, color: Colors.red),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                authProvider.errorMessage!,
+                                style: const TextStyle(fontSize: 12.5, color: Colors.red, fontWeight: FontWeight.w500),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 12),
-
-                      // TSC Number
-                      const Text('TSC Number (Optional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
-                      const SizedBox(height: 6),
-                      TextFormField(
-                        controller: _tscController,
-                        decoration: const InputDecoration(
-                          hintText: 'e.g. TSC123456',
-                          prefixIcon: Icon(Icons.badge_outlined, size: 20),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
                     ],
 
                     // Email Field
-                    const Text('Email Address', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
+                    const Text('Admin Email', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textDark)),
                     const SizedBox(height: 6),
                     TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
-                        hintText: 'teacher@example.com',
+                        hintText: 'admin@cbc-schemes.com',
                         prefixIcon: Icon(Icons.email_outlined, size: 20),
                       ),
                       validator: (val) {
                         if (val == null || val.trim().isEmpty) {
-                          return 'Please enter your email';
+                          return 'Please enter your administrator email';
                         }
                         if (!val.contains('@') || !val.contains('.')) {
                           return 'Please enter a valid email address';
@@ -325,7 +268,7 @@ class _AuthModalState extends State<AuthModal> {
                       controller: _passwordController,
                       obscureText: _obscurePassword,
                       decoration: InputDecoration(
-                        hintText: _isSignUp ? 'Create a secure password (min 6 chars)' : 'Enter your password',
+                        hintText: 'Enter your password',
                         prefixIcon: const Icon(Icons.lock_outline, size: 20),
                         suffixIcon: IconButton(
                           icon: Icon(
@@ -346,7 +289,26 @@ class _AuthModalState extends State<AuthModal> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: authProvider.isLoading ? null : _handleForgotPassword,
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        ),
+                        child: const Text(
+                          'Forgot password?',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.primaryGreen,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
 
                     // Submit Button
                     SizedBox(
@@ -364,23 +326,10 @@ class _AuthModalState extends State<AuthModal> {
                                 height: 22,
                                 child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.2),
                               )
-                            : Text(
-                                _isSignUp ? 'Create Account & Continue' : 'Sign In to Account',
-                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                            : const Text(
+                                'Sign In as Administrator',
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                               ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // Switch Mode / Continue as guest
-                    Center(
-                      child: TextButton(
-                        onPressed: () => setState(() => _isSignUp = !_isSignUp),
-                        child: Text(
-                          _isSignUp ? 'Already have an account? Sign In' : "Don't have an account? Create one",
-                          style: const TextStyle(fontSize: 13, color: AppTheme.primaryGreen, fontWeight: FontWeight.w600),
-                        ),
                       ),
                     ),
                   ],

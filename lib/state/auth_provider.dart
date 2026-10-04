@@ -14,34 +14,28 @@ class AuthProvider extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
 
   User? get user => _supabase.currentUser;
-  
-  Map<String, dynamic>? get localAccount => _storage.getUserAccount();
 
-  bool get isAuthenticated => _supabase.isAuthenticated || localAccount != null;
+  bool get isAuthenticated => _isAdmin && _supabase.isAuthenticated;
   bool get isGuest => !isAuthenticated;
 
   String get userEmail {
-    if (user?.email != null && user!.email!.isNotEmpty) {
+    if (_isAdmin && user?.email != null && user!.email!.isNotEmpty) {
       return user!.email!;
-    }
-    if (localAccount != null && localAccount!['email'] != null) {
-      return localAccount!['email'] as String;
     }
     return 'Guest Teacher';
   }
 
   String get userDisplayName {
-    if (user?.userMetadata?['full_name'] != null) {
-      return user!.userMetadata!['full_name'] as String;
-    }
-    if (localAccount != null && localAccount!['full_name'] != null) {
-      return localAccount!['full_name'] as String;
+    if (_isAdmin) {
+      final name = user?.userMetadata?['full_name'] as String?;
+      if (name != null && name.isNotEmpty) return name;
+      return 'Administrator';
     }
     final profile = _storage.getTeacherProfile();
     if (profile['teacher_name'] != null && profile['teacher_name']!.isNotEmpty) {
       return profile['teacher_name']!;
     }
-    return 'Teacher Account';
+    return 'Teacher';
   }
 
   bool _isAdmin = false;
@@ -55,8 +49,18 @@ class AuthProvider extends ChangeNotifier {
     if (_supabase.isInitialized) {
       _supabase.client.auth.onAuthStateChange.listen((data) async {
         final AuthChangeEvent event = data.event;
-        if (event == AuthChangeEvent.signedIn || event == AuthChangeEvent.userUpdated) {
-          await checkAdminStatus();
+        if (event == AuthChangeEvent.signedIn ||
+            event == AuthChangeEvent.userUpdated ||
+            event == AuthChangeEvent.tokenRefreshed ||
+            event == AuthChangeEvent.initialSession) {
+          final isAdm = await _supabase.checkIsAdmin();
+          if (!isAdm && _supabase.currentUser != null) {
+            // Strictly reject non-admin sessions
+            await _supabase.signOut();
+            _isAdmin = false;
+          } else {
+            _isAdmin = isAdm;
+          }
         } else if (event == AuthChangeEvent.signedOut) {
           _isAdmin = false;
         }
@@ -67,21 +71,51 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> checkAdminStatus() async {
-    _isAdmin = await _supabase.checkIsAdmin();
+    final isAdm = await _supabase.checkIsAdmin();
+    if (!isAdm && _supabase.currentUser != null) {
+      await _supabase.signOut();
+      _isAdmin = false;
+    } else {
+      _isAdmin = isAdm;
+    }
     notifyListeners();
   }
 
-  /// Sign In with Email and Password
+  /// Sign In with Email and Password (strictly for Administrators)
   Future<bool> signInWithEmail(String email, String password) async {
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isEmpty || password.isEmpty) {
+      _errorMessage = 'Please enter both email and password';
+      notifyListeners();
+      return false;
+    }
+
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
     try {
-      await _supabase.signInWithEmail(email, password);
-      await checkAdminStatus();
+      await _supabase.signInWithEmail(trimmedEmail, password);
+      final isAdm = await _supabase.checkIsAdmin();
+      if (!isAdm) {
+        // Immediately disconnect non-admin user
+        await _supabase.signOut();
+        _isAdmin = false;
+        _errorMessage = 'Access Denied: Only administrators are authorized to sign in. Teachers can use the app without an account.';
+        return false;
+      }
+      _isAdmin = true;
       return true;
+    } on AuthException catch (e) {
+      _errorMessage = e.message;
+      debugPrint('AuthException during signInWithEmail: ${e.message}');
+      return false;
     } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '').replaceAll('AuthException: ', '');
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('socket') || msg.contains('clientexception') || msg.contains('network')) {
+        _errorMessage = 'Network error: Please check your internet connection and try again.';
+      } else {
+        _errorMessage = e.toString().replaceAll('Exception: ', '').replaceAll('AuthException: ', '');
+      }
       debugPrint('Sign in error: $e');
       return false;
     } finally {
@@ -90,30 +124,30 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Sign Up with Email and Password
-  Future<bool> signUpWithEmail(
-    String email,
-    String password, {
-    String? fullName,
-    String? schoolName,
-    String? tscNumber,
-  }) async {
+  /// Send password reset email
+  Future<bool> resetPassword(String email) async {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty || !trimmed.contains('@')) {
+      _errorMessage = 'Please enter a valid email address';
+      notifyListeners();
+      return false;
+    }
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
     try {
-      await _supabase.signUpWithEmail(
-        email,
-        password,
-        fullName: fullName,
-        schoolName: schoolName,
-        tscNumber: tscNumber,
-      );
-      await checkAdminStatus();
+      await _supabase.resetPasswordForEmail(trimmed);
       return true;
+    } on AuthException catch (e) {
+      _errorMessage = e.message;
+      return false;
     } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '').replaceAll('AuthException: ', '');
-      debugPrint('Sign up error: $e');
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('socket') || msg.contains('clientexception') || msg.contains('network')) {
+        _errorMessage = 'Network error: Please check your internet connection.';
+      } else {
+        _errorMessage = e.toString().replaceAll('Exception: ', '').replaceAll('AuthException: ', '');
+      }
       return false;
     } finally {
       _isLoading = false;

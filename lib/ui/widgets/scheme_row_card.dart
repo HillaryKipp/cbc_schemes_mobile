@@ -65,7 +65,10 @@ class _SchemeRowCardState extends State<SchemeRowCard> {
     required Function(List<String>) onItemsSaved,
   }) async {
     final curriculum = CurriculumService.instance;
-    final bank = await curriculum.getContentBankForSubStrand(subStrandId: 'any');
+    final bank = await curriculum.getContentBankForSubStrand(
+      subStrandId: widget.row.subStrandId ?? 'any',
+      referenceBookId: widget.referenceBookTitle,
+    );
 
     List<String> options = [];
     if (categoryName == 'Outcomes') {

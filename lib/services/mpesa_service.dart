@@ -36,6 +36,7 @@ class MpesaService {
 
     try {
       final settings = await CurriculumService.instance.getAppSettings();
+      debugPrint('MpesaService.shouldBypassPayment: schemeId=${scheme.id}, isPaid=${scheme.isPaid}, paymentsEnabled=${settings.paymentsEnabled}');
       if (!settings.paymentsEnabled) return true;
 
       // Check if this scheme was already paid in Postgres

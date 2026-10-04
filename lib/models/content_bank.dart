@@ -14,9 +14,9 @@ class LearningOutcome {
   factory LearningOutcome.fromJson(Map<String, dynamic> json) {
     return LearningOutcome(
       id: json['id'] as String,
-      subStrandId: json['sub_strand_id'] as String,
+      subStrandId: (json['sub_strand_id'] ?? '') as String,
       referenceBookId: json['reference_book_id'] as String?,
-      content: json['content'] as String,
+      content: (json['text'] ?? json['content'] ?? '') as String,
     );
   }
 
@@ -26,6 +26,7 @@ class LearningOutcome {
       'sub_strand_id': subStrandId,
       'reference_book_id': referenceBookId,
       'content': content,
+      'text': content,
     };
   }
 }
@@ -46,9 +47,9 @@ class KeyInquiryQuestion {
   factory KeyInquiryQuestion.fromJson(Map<String, dynamic> json) {
     return KeyInquiryQuestion(
       id: json['id'] as String,
-      subStrandId: json['sub_strand_id'] as String,
+      subStrandId: (json['sub_strand_id'] ?? '') as String,
       referenceBookId: json['reference_book_id'] as String?,
-      question: (json['question'] ?? json['content']) as String,
+      question: (json['text'] ?? json['question'] ?? json['content'] ?? '') as String,
     );
   }
 
@@ -58,6 +59,7 @@ class KeyInquiryQuestion {
       'sub_strand_id': subStrandId,
       'reference_book_id': referenceBookId,
       'question': question,
+      'text': question,
     };
   }
 }
@@ -78,9 +80,9 @@ class LearningExperience {
   factory LearningExperience.fromJson(Map<String, dynamic> json) {
     return LearningExperience(
       id: json['id'] as String,
-      subStrandId: json['sub_strand_id'] as String,
+      subStrandId: (json['sub_strand_id'] ?? '') as String,
       referenceBookId: json['reference_book_id'] as String?,
-      description: (json['description'] ?? json['content']) as String,
+      description: (json['text'] ?? json['description'] ?? json['content'] ?? '') as String,
     );
   }
 
@@ -90,6 +92,7 @@ class LearningExperience {
       'sub_strand_id': subStrandId,
       'reference_book_id': referenceBookId,
       'description': description,
+      'text': description,
     };
   }
 }
@@ -110,9 +113,9 @@ class LearningResource {
   factory LearningResource.fromJson(Map<String, dynamic> json) {
     return LearningResource(
       id: json['id'] as String,
-      subStrandId: json['sub_strand_id'] as String,
+      subStrandId: (json['sub_strand_id'] ?? '') as String,
       referenceBookId: json['reference_book_id'] as String?,
-      title: (json['title'] ?? json['content'] ?? json['resource_name']) as String,
+      title: (json['text'] ?? json['title'] ?? json['content'] ?? json['resource_name'] ?? '') as String,
     );
   }
 
@@ -122,6 +125,7 @@ class LearningResource {
       'sub_strand_id': subStrandId,
       'reference_book_id': referenceBookId,
       'title': title,
+      'text': title,
     };
   }
 }
@@ -143,7 +147,7 @@ class AssessmentMethod {
     return AssessmentMethod(
       id: json['id'] as String,
       subStrandId: json['sub_strand_id'] as String?,
-      name: (json['name'] ?? json['content']) as String,
+      name: (json['text'] ?? json['name'] ?? json['content'] ?? '') as String,
       isGlobal: json['is_global'] as bool? ?? true,
     );
   }

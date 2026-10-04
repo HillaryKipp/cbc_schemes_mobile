@@ -31,14 +31,51 @@ class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
   bool _isExporting = false;
   bool _isPopulatingRows = false;
   late Scheme _currentScheme;
+  late final TransformationController _transformationController;
+  double _currentScale = 1.0;
 
   @override
   void initState() {
     super.initState();
     _currentScheme = widget.scheme;
+    _transformationController = TransformationController();
+    _transformationController.addListener(_onTransformationChanged);
     if (_currentScheme.rows.isEmpty) {
       _ensureRowsPopulated();
     }
+  }
+
+  @override
+  void dispose() {
+    _transformationController.removeListener(_onTransformationChanged);
+    _transformationController.dispose();
+    super.dispose();
+  }
+
+  void _onTransformationChanged() {
+    final scale = _transformationController.value.getMaxScaleOnAxis();
+    if ((scale - _currentScale).abs() > 0.04) {
+      setState(() => _currentScale = scale);
+    }
+  }
+
+  void _zoomIn() {
+    final target = (_currentScale + 0.35).clamp(1.0, 4.0);
+    _setZoom(target);
+  }
+
+  void _zoomOut() {
+    final target = (_currentScale - 0.35).clamp(1.0, 4.0);
+    _setZoom(target);
+  }
+
+  void _resetZoom() {
+    _setZoom(1.0);
+  }
+
+  void _setZoom(double targetScale) {
+    setState(() => _currentScale = targetScale);
+    _transformationController.value = Matrix4.identity()..scale(targetScale);
   }
 
   Future<void> _ensureRowsPopulated() async {
@@ -387,33 +424,123 @@ class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
                       ),
                     ),
                   )
-                : PdfPreview(
-                    key: ValueKey(
-                      '${_currentScheme.id}_${_currentScheme.schoolName}_${_currentScheme.teacherName}_${_currentScheme.tscNumber}_${_currentScheme.hodName}_${_currentScheme.rows.length}',
-                    ),
-                    build: (format) => PdfExportService.generateSchemePdf(_currentScheme),
-                    initialPageFormat: PdfPageFormat.a4.landscape,
-                    allowPrinting: false,
-                    allowSharing: false,
-                    canChangePageFormat: false,
-                    canChangeOrientation: false,
-                    canDebug: false,
-                    useActions: false,
-                    previewPageMargin: const EdgeInsets.only(left: 8, right: 8, top: 8, bottom: 84),
-                    loadingWidget: const Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          CircularProgressIndicator(color: AppTheme.primaryBlue),
-                          SizedBox(height: 12),
-                          Text(
-                            'Rendering official print-ready PDF scheme document...',
-                            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textDark),
+                : Stack(
+                    children: [
+                      InteractiveViewer(
+                        transformationController: _transformationController,
+                        minScale: 1.0,
+                        maxScale: 4.0,
+                        panAxis: PanAxis.free,
+                        clipBehavior: Clip.hardEdge,
+                        boundaryMargin: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
+                        child: PdfPreview(
+                          key: ValueKey(
+                            '${_currentScheme.id}_${_currentScheme.schoolName}_${_currentScheme.teacherName}_${_currentScheme.tscNumber}_${_currentScheme.hodName}_${_currentScheme.rows.length}',
                           ),
-                        ],
+                          build: (format) => PdfExportService.generateSchemePdf(_currentScheme),
+                          initialPageFormat: PdfPageFormat.a4.landscape,
+                          dpi: 200,
+                          allowPrinting: false,
+                          allowSharing: false,
+                          canChangePageFormat: false,
+                          canChangeOrientation: false,
+                          canDebug: false,
+                          useActions: false,
+                          previewPageMargin: const EdgeInsets.only(left: 8, right: 8, top: 8, bottom: 84),
+                          loadingWidget: const Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                CircularProgressIndicator(color: AppTheme.primaryBlue),
+                                SizedBox(height: 12),
+                                Text(
+                                  'Rendering official print-ready PDF scheme document...',
+                                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textDark),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      Positioned(
+                        top: 10,
+                        right: 12,
+                        child: _buildZoomControls(),
+                      ),
+                    ],
                   ),
+      ),
+    );
+  }
+
+  Widget _buildZoomControls() {
+    final percent = (_currentScale * 100).round();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppTheme.borderSubtle),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.12),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: const Icon(Icons.zoom_out, size: 18),
+            onPressed: _currentScale <= 1.04 ? null : _zoomOut,
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Zoom Out',
+            padding: const EdgeInsets.all(5),
+            constraints: const BoxConstraints(),
+            color: AppTheme.primaryBlue,
+          ),
+          InkWell(
+            onTap: _resetZoom,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Text(
+                '$percent%',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.textDark,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.zoom_in, size: 18),
+            onPressed: _currentScale >= 3.96 ? null : _zoomIn,
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Zoom In',
+            padding: const EdgeInsets.all(5),
+            constraints: const BoxConstraints(),
+            color: AppTheme.primaryBlue,
+          ),
+          if (_currentScale > 1.05) ...[
+            const SizedBox(
+              height: 16,
+              child: VerticalDivider(width: 6, thickness: 1, color: AppTheme.borderSubtle),
+            ),
+            IconButton(
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              onPressed: _resetZoom,
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Reset Zoom (100%)',
+              padding: const EdgeInsets.all(5),
+              constraints: const BoxConstraints(),
+              color: AppTheme.textMuted,
+            ),
+          ],
+        ],
       ),
     );
   }

@@ -19,7 +19,7 @@ class ReferenceBook {
     return ReferenceBook(
       id: json['id'] as String,
       subjectId: json['subject_id'] as String,
-      title: json['title'] as String,
+      title: (json['title'] ?? json['name'] ?? json['book_name'] ?? 'Reference Book') as String,
       publisher: json['publisher'] as String? ?? 'KLB',
       edition: json['edition'] as String?,
       authors: json['authors'] as String?,

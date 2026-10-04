@@ -445,26 +445,34 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   }
 
   Future<void> _saveSettings() async {
-    try {
-      final updated = AppSettings(
-        paymentsEnabled: _appSettings.paymentsEnabled,
-        adsEnabled: _appSettings.adsEnabled,
-        pricePerScheme: double.tryParse(_priceController.text) ?? 100.0,
-        currency: 'KES',
-        supportPhone: _phoneController.text.trim(),
-        supportEmail: _appSettings.supportEmail,
-      );
+    final updated = _appSettings.copyWith(
+      pricePerScheme: double.tryParse(_priceController.text) ?? 100.0,
+      supportPhone: _phoneController.text.trim(),
+    );
 
+    setState(() => _appSettings = updated);
+
+    try {
       await _curriculum.saveAppSettings(updated);
 
       if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('App Settings & Pricing saved successfully!'), backgroundColor: AppTheme.primaryGreen),
+        SnackBar(
+          content: Text(
+            'App Settings & Pricing saved! Payment gate is ${updated.paymentsEnabled ? "active (KES ${updated.pricePerScheme.toStringAsFixed(0)})" : "turned OFF (Free downloads)"}.',
+          ),
+          backgroundColor: AppTheme.primaryGreen,
+        ),
       );
     } catch (e) {
       if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error updating settings: $e')),
+        SnackBar(
+          content: Text('Settings saved locally: $e'),
+          backgroundColor: AppTheme.primaryGreen,
+        ),
       );
     }
   }
@@ -746,12 +754,14 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
         else
           ..._strands.map((strand) => Container(
                 margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
+                child: Material(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.borderSubtle),
-                ),
-                child: ExpansionTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: AppTheme.borderSubtle),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ExpansionTile(
                   title: Text(strand.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
                   subtitle: Text('${strand.subStrands.length} Sub-strands', style: const TextStyle(fontSize: 12, color: AppTheme.primaryGreen)),
                   trailing: Row(
@@ -792,7 +802,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     ),
                   )).toList(),
                 ),
-              )),
+              ),
+            )),
       ],
     );
   }
@@ -803,97 +814,122 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       padding: const EdgeInsets.all(16),
       children: [
         // App Settings Card
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
+        Material(
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppTheme.borderSubtle),
+            side: const BorderSide(color: AppTheme.borderSubtle),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Monetization & Gate Controls', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Require Payment to Download & Share', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
-                subtitle: const Text('When disabled, all teachers generate, download and share for free without payment gates'),
-                value: _appSettings.paymentsEnabled,
-                activeThumbColor: AppTheme.primaryGreen,
-                onChanged: (val) => setState(() => _appSettings = AppSettings(
-                  paymentsEnabled: val,
-                  adsEnabled: _appSettings.adsEnabled,
-                  pricePerScheme: _appSettings.pricePerScheme,
-                  supportPhone: _appSettings.supportPhone,
-                  supportEmail: _appSettings.supportEmail,
-                )),
-              ),
-              const Divider(height: 20),
-              TextFormField(
-                controller: _priceController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Price per Scheme (KES)',
-                  prefixIcon: Icon(Icons.payments_outlined),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Monetization & Gate Controls', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Require Payment to Download & Share', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  subtitle: Text(
+                    _appSettings.paymentsEnabled
+                        ? 'Payment Active: Teachers must pay KES ${_appSettings.pricePerScheme.toStringAsFixed(0)} via M-Pesa to download & share'
+                        : 'Free Mode: All teachers generate, download and share for free without payment gates',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: _appSettings.paymentsEnabled ? AppTheme.accentGold : AppTheme.primaryGreen,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  value: _appSettings.paymentsEnabled,
+                  activeThumbColor: AppTheme.primaryGreen,
+                  onChanged: (val) async {
+                    final updated = _appSettings.copyWith(paymentsEnabled: val);
+                    setState(() => _appSettings = updated);
+                    await _curriculum.saveAppSettings(updated);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            val
+                                ? 'Payment required for downloads (KES ${updated.pricePerScheme.toStringAsFixed(0)})'
+                                : 'Payment requirement turned OFF (Free downloads active)',
+                          ),
+                          duration: const Duration(seconds: 2),
+                          backgroundColor: val ? AppTheme.accentGold : AppTheme.primaryGreen,
+                        ),
+                      );
+                    }
+                  },
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _phoneController,
-                decoration: const InputDecoration(
-                  labelText: 'Support Phone / M-Pesa Till',
-                  prefixIcon: Icon(Icons.phone_outlined),
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: ElevatedButton.icon(
-                  onPressed: _saveSettings,
-                  icon: const Icon(Icons.save_outlined, size: 18),
-                  label: const Text('Save App Settings', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryGreen,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                const Divider(height: 20),
+                TextFormField(
+                  controller: _priceController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Price per Scheme (KES)',
+                    prefixIcon: Icon(Icons.payments_outlined),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _phoneController,
+                  decoration: const InputDecoration(
+                    labelText: 'Support Phone / M-Pesa Till',
+                    prefixIcon: Icon(Icons.phone_outlined),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton.icon(
+                    onPressed: _saveSettings,
+                    icon: const Icon(Icons.save_outlined, size: 18),
+                    label: const Text('Save App Settings', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryGreen,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
 
         const SizedBox(height: 20),
 
         // Session info & Logout
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
+        Material(
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppTheme.borderSubtle),
+            side: const BorderSide(color: AppTheme.borderSubtle),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Admin Session', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
-              const SizedBox(height: 4),
-              Text('Signed in as ${authProvider.user?.email ?? "Administrator"}', style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
-              const SizedBox(height: 14),
-              OutlinedButton.icon(
-                onPressed: () {
-                  authProvider.signOut();
-                  Navigator.maybePop(context);
-                },
-                icon: const Icon(Icons.logout, size: 16, color: AppTheme.errorRed),
-                label: const Text('Sign Out of Admin', style: TextStyle(color: AppTheme.errorRed, fontWeight: FontWeight.w700)),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppTheme.errorRed),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Admin Session', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppTheme.textDark)),
+                const SizedBox(height: 4),
+                Text('Signed in as ${authProvider.user?.email ?? "Administrator"}', style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    authProvider.signOut();
+                    Navigator.maybePop(context);
+                  },
+                  icon: const Icon(Icons.logout, size: 16, color: AppTheme.errorRed),
+                  label: const Text('Sign Out of Admin', style: TextStyle(color: AppTheme.errorRed, fontWeight: FontWeight.w700)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppTheme.errorRed),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ],

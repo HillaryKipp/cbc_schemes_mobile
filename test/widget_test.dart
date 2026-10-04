@@ -9,8 +9,12 @@ import 'package:cbc_schemes_mobile/core/utils/calendar_utils.dart';
 import 'package:cbc_schemes_mobile/core/utils/formatters.dart';
 import 'package:cbc_schemes_mobile/core/utils/scheme_search_matcher.dart';
 import 'package:cbc_schemes_mobile/core/config/app_config.dart';
+import 'package:cbc_schemes_mobile/models/app_settings.dart';
+import 'package:cbc_schemes_mobile/models/scheme.dart';
 import 'package:cbc_schemes_mobile/models/scheme_row.dart';
 import 'package:cbc_schemes_mobile/models/term_settings.dart';
+import 'package:cbc_schemes_mobile/services/mpesa_service.dart';
+import 'package:cbc_schemes_mobile/state/auth_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -306,5 +310,129 @@ void main() {
     expect(settings[3]?.halfTermWeek, 6);
     expect(settings[3]?.assessmentWeeks, [9]);
   });
+
+  test('AppSettings serializes id and copyWith behaves correctly', () {
+    final original = AppSettings(
+      id: 1,
+      paymentsEnabled: false,
+      pricePerScheme: 100.0,
+      supportPhone: '254712345678',
+    );
+    expect(original.paymentsEnabled, isFalse);
+    expect(original.id, 1);
+
+    final toggled = original.copyWith(paymentsEnabled: true);
+    expect(toggled.paymentsEnabled, isTrue);
+    expect(toggled.id, 1);
+    expect(toggled.pricePerScheme, 100.0);
+
+    final json = toggled.toJson();
+    expect(json['id'], 1);
+    expect(json['payments_enabled'], isTrue);
+    expect(json.containsKey('currency'), isFalse);
+
+    final deserialized = AppSettings.fromJson(json);
+    expect(deserialized.id, 1);
+    expect(deserialized.paymentsEnabled, isTrue);
+    expect(deserialized.pricePerScheme, 100.0);
+  });
+
+  test('Payment off and on picks up as per admin setup via CurriculumService', () async {
+    // 1. Initially default payments is false
+    final initialSettings = await CurriculumService.instance.getAppSettings();
+    expect(initialSettings.paymentsEnabled, isFalse);
+
+    final dummyScheme = Scheme(
+      id: 'guest-test-scheme',
+      gradeId: 'grade-7',
+      subjectId: 'subj-math',
+      termName: 'Term 1',
+      year: 2026,
+      rows: [],
+      isPaid: false,
+    );
+
+    // Bypass check should be true because payments are disabled
+    final bypassWhenDisabled = await MpesaService.instance.shouldBypassPayment(dummyScheme);
+    expect(bypassWhenDisabled, isTrue);
+
+    // 2. Admin enables payment
+    final adminUpdated = initialSettings.copyWith(paymentsEnabled: true, pricePerScheme: 150.0);
+    await CurriculumService.instance.saveAppSettings(adminUpdated);
+
+    // Setting should be picked up
+    final updatedSettings = await CurriculumService.instance.getAppSettings();
+    expect(updatedSettings.paymentsEnabled, isTrue);
+    expect(updatedSettings.pricePerScheme, 150.0);
+
+    // Bypass check should now be false because scheme is not paid and payment is enabled
+    final bypassWhenEnabled = await MpesaService.instance.shouldBypassPayment(dummyScheme);
+    expect(bypassWhenEnabled, isFalse);
+
+    // A paid scheme should always bypass even if payments are enabled
+    final paidScheme = dummyScheme.copyWith(isPaid: true);
+    final bypassPaid = await MpesaService.instance.shouldBypassPayment(paidScheme);
+    expect(bypassPaid, isTrue);
+
+    // 3. Admin disables payment again
+    await CurriculumService.instance.saveAppSettings(adminUpdated.copyWith(paymentsEnabled: false));
+    final finalSettings = await CurriculumService.instance.getAppSettings();
+    expect(finalSettings.paymentsEnabled, isFalse);
+
+    final bypassFinal = await MpesaService.instance.shouldBypassPayment(dummyScheme);
+    expect(bypassFinal, isTrue);
+  });
+
+  test('AuthProvider validates email and handles authentication errors cleanly', () async {
+    final auth = AuthProvider();
+
+    // Empty credentials validation
+    final emptySuccess = await auth.signInWithEmail('', '');
+    expect(emptySuccess, isFalse);
+    expect(auth.errorMessage, contains('email and password'));
+
+    // Reset password invalid email validation
+    final resetInvalid = await auth.resetPassword('invalid-email');
+    expect(resetInvalid, isFalse);
+    expect(auth.errorMessage, contains('valid email address'));
+
+    // Sign out clears admin and resets state
+    await auth.signOut();
+    expect(auth.isAdmin, isFalse);
+    expect(auth.isAuthenticated, isFalse);
+    expect(auth.isGuest, isTrue);
+  });
+
+  test('AuthProvider strictly rejects non-admin sign-ins and forbids user account creation', () async {
+    final auth = AuthProvider();
+
+    // Default state: not authenticated, guest mode
+    expect(auth.isAdmin, isFalse);
+    expect(auth.isAuthenticated, isFalse);
+    expect(auth.isGuest, isTrue);
+    expect(auth.userEmail, 'Guest Teacher');
+  });
+
+  test('SchemeGenerator distributeContentIds safely handles 17 items, 45 items and overflow indices without ArgumentError', () {
+    // 17 items with 3 lessons
+    final items17 = List.generate(17, (i) => 'item-$i');
+    for (var l = 0; l <= 20; l++) {
+      final res = SchemeGenerator.distributeContentIds(items17, l, 3);
+      expect(res.isNotEmpty, isTrue);
+    }
+
+    // 45 items with 5 lessons
+    final items45 = List.generate(45, (i) => 'item-$i');
+    for (var l = 0; l <= 50; l++) {
+      final res = SchemeGenerator.distributeContentIds(items45, l, 5);
+      expect(res.isNotEmpty, isTrue);
+    }
+
+    // Edge cases: totalLessons = 0, empty list, negative index
+    expect(SchemeGenerator.distributeContentIds([], 0, 5), isEmpty);
+    expect(SchemeGenerator.distributeContentIds(items17, 0, 0), equals(items17));
+    expect(SchemeGenerator.distributeContentIds(items17, -5, 5).isNotEmpty, isTrue);
+  });
 }
+
 

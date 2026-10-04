@@ -6,7 +6,6 @@ import '../../../models/scheme.dart';
 import '../../../models/guest_scheme.dart';
 import '../../../state/auth_provider.dart';
 import '../../../state/scheme_list_provider.dart';
-import '../../widgets/claim_account_banner.dart';
 import '../../widgets/stat_badge.dart';
 import '../auth/auth_modal.dart';
 import '../generate/generate_wizard_screen.dart';
@@ -42,11 +41,6 @@ class DashboardScreen extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 children: [
-                  // Guest Notice Banner
-                  if (isGuest && guestSchemes.isNotEmpty)
-                    ClaimAccountBanner(
-                      onClaimPressed: () => AuthModal.show(context),
-                    ),
 
                   // Guest Schemes Section (if signed in and guest schemes exist on this device)
                   if (!isGuest && guestSchemes.isNotEmpty) ...[
@@ -274,14 +268,7 @@ class DashboardScreen extends StatelessWidget {
                   PopupMenuButton<String>(
                     icon: const Icon(Icons.more_vert, size: 20, color: AppTheme.textMuted),
                     onSelected: (val) async {
-                      if (val == 'claim') {
-                        final auth = context.read<AuthProvider>();
-                        if (auth.isGuest) {
-                          AuthModal.show(context);
-                        } else {
-                          await listProvider.claimScheme(guestScheme);
-                        }
-                      } else if (val == 'preview') {
+                      if (val == 'preview') {
                         Navigator.push(
                           context,
                           MaterialPageRoute(builder: (ctx) => SchemePreviewScreen(scheme: scheme)),
@@ -291,16 +278,6 @@ class DashboardScreen extends StatelessWidget {
                       }
                     },
                     itemBuilder: (ctx) => [
-                      const PopupMenuItem(
-                        value: 'claim',
-                        child: Row(
-                          children: [
-                            Icon(Icons.cloud_upload_outlined, size: 18, color: AppTheme.accentGold),
-                            SizedBox(width: 8),
-                            Text('Claim to Account'),
-                          ],
-                        ),
-                      ),
                       const PopupMenuItem(
                         value: 'preview',
                         child: Row(

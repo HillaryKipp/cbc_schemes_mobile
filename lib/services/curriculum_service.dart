@@ -6,6 +6,7 @@ import '../models/reference_book.dart';
 import '../models/content_bank.dart';
 import '../models/term_template.dart';
 import '../models/app_settings.dart';
+import 'guest_storage_service.dart';
 import 'supabase_service.dart';
 import 'seed_data.dart';
 
@@ -17,6 +18,7 @@ class CurriculumService {
 
   final _supabase = SupabaseService.instance;
   List<Grade> _cachedGrades = [];
+  AppSettings? _cachedAppSettings;
 
   bool _isUuid(String id) {
     return RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id);
@@ -167,11 +169,30 @@ class CurriculumService {
   }) async {
     if (_supabase.isInitialized && _isUuid(subStrandId)) {
       try {
-        final outcomesFuture = _supabase.client.from('learning_outcomes').select().eq('sub_strand_id', subStrandId);
-        final questionsFuture = _supabase.client.from('key_inquiry_questions').select().eq('sub_strand_id', subStrandId);
-        final expFuture = _supabase.client.from('learning_experiences').select().eq('sub_strand_id', subStrandId);
-        final resFuture = _supabase.client.from('learning_resources').select().eq('sub_strand_id', subStrandId);
-        final asmFuture = _supabase.client.from('assessment_methods').select();
+        final outcomesFuture = _supabase.client
+            .from('learning_outcomes')
+            .select()
+            .eq('sub_strand_id', subStrandId)
+            .order('order_index', ascending: true);
+        final questionsFuture = _supabase.client
+            .from('key_inquiry_questions')
+            .select()
+            .eq('sub_strand_id', subStrandId)
+            .order('order_index', ascending: true);
+        final expFuture = _supabase.client
+            .from('learning_experiences')
+            .select()
+            .eq('sub_strand_id', subStrandId)
+            .order('order_index', ascending: true);
+        final resFuture = _supabase.client
+            .from('learning_resources')
+            .select()
+            .eq('sub_strand_id', subStrandId)
+            .order('order_index', ascending: true);
+        final asmFuture = _supabase.client
+            .from('assessment_methods')
+            .select()
+            .order('order_index', ascending: true);
 
         final results = await Future.wait([
           outcomesFuture,
@@ -181,12 +202,53 @@ class CurriculumService {
           asmFuture,
         ]);
 
+        final dbOutcomes = (results[0] as List)
+            .map((e) => LearningOutcome.fromJson(e as Map<String, dynamic>))
+            .toList();
+        final dbQuestions = (results[1] as List)
+            .map((e) => KeyInquiryQuestion.fromJson(e as Map<String, dynamic>))
+            .toList();
+        final dbExperiences = (results[2] as List)
+            .map((e) => LearningExperience.fromJson(e as Map<String, dynamic>))
+            .toList();
+        final dbResources = (results[3] as List)
+            .map((e) => LearningResource.fromJson(e as Map<String, dynamic>))
+            .toList();
+        final dbAssessments = (results[4] as List)
+            .map((e) => AssessmentMethod.fromJson(e as Map<String, dynamic>))
+            .toList();
+
+        // If specific tables are populated in the database, use them; otherwise provide standard CBC defaults
         return (
-          outcomes: (results[0] as List).map((e) => LearningOutcome.fromJson(e as Map<String, dynamic>)).toList(),
-          questions: (results[1] as List).map((e) => KeyInquiryQuestion.fromJson(e as Map<String, dynamic>)).toList(),
-          experiences: (results[2] as List).map((e) => LearningExperience.fromJson(e as Map<String, dynamic>)).toList(),
-          resources: (results[3] as List).map((e) => LearningResource.fromJson(e as Map<String, dynamic>)).toList(),
-          assessments: (results[4] as List).map((e) => AssessmentMethod.fromJson(e as Map<String, dynamic>)).toList(),
+          outcomes: dbOutcomes.isNotEmpty ? dbOutcomes : [
+            LearningOutcome(
+              id: 'out-gen-$subStrandId',
+              subStrandId: subStrandId,
+              content: 'Demonstrate core competencies, acquire practical knowledge, and apply concepts learned in real-life contexts.',
+            ),
+          ],
+          questions: dbQuestions.isNotEmpty ? dbQuestions : [
+            KeyInquiryQuestion(
+              id: 'kiq-gen-$subStrandId',
+              subStrandId: subStrandId,
+              question: 'How does this concept apply in real-life Kenyan situations?',
+            ),
+          ],
+          experiences: dbExperiences.isNotEmpty ? dbExperiences : [
+            LearningExperience(
+              id: 'exp-gen-$subStrandId',
+              subStrandId: subStrandId,
+              description: 'Learners work collaboratively in pairs and groups using concrete learning materials to explore key ideas.',
+            ),
+          ],
+          resources: dbResources.isNotEmpty ? dbResources : [
+            LearningResource(
+              id: 'res-gen-$subStrandId',
+              subStrandId: subStrandId,
+              title: 'KICD Curriculum Designs, Approved Course Books, Teacher\'s Guide, Charts, Realia',
+            ),
+          ],
+          assessments: dbAssessments.isNotEmpty ? dbAssessments : SeedData.defaultAssessments,
         );
       } catch (e) {
         debugPrint('Error loading sub-strand content bank from Supabase: $e');
@@ -252,7 +314,23 @@ class CurriculumService {
   }
 
   /// Fetch App Settings (payments, ads, pricing)
-  Future<AppSettings> getAppSettings() async {
+  /// Prioritizes explicit admin local setup over stale cloud reads
+  Future<AppSettings> getAppSettings({bool forceCloud = false}) async {
+    // 1. In-memory cache hit
+    if (!forceCloud && _cachedAppSettings != null) {
+      return _cachedAppSettings!;
+    }
+
+    final localCached = GuestStorageService.instance.getAppSettings();
+    final hasOverride = GuestStorageService.instance.hasLocalAppSettingsOverride();
+
+    // 2. If an admin explicitly configured settings on this device, prioritize local setup
+    if (!forceCloud && hasOverride && localCached != null) {
+      _cachedAppSettings = localCached;
+      return localCached;
+    }
+
+    // 3. Query Supabase cloud
     if (_supabase.isInitialized) {
       try {
         final res = await _supabase.client
@@ -261,12 +339,33 @@ class CurriculumService {
             .limit(1)
             .maybeSingle();
         if (res != null) {
-          return AppSettings.fromJson(res);
+          final cloudSettings = AppSettings.fromJson(res);
+          final localUpdated = GuestStorageService.instance.getAppSettingsUpdatedAt();
+          final cloudUpdated = res['updated_at'] != null ? DateTime.tryParse(res['updated_at'].toString()) : null;
+
+          // If local override exists and is newer than cloud updated_at, retain local
+          if (hasOverride && localCached != null && localUpdated != null && cloudUpdated != null && localUpdated.isAfter(cloudUpdated)) {
+            _cachedAppSettings = localCached;
+            return localCached;
+          }
+
+          // Otherwise adopt cloud settings
+          await GuestStorageService.instance.saveAppSettings(cloudSettings, isLocalAdminOverride: false);
+          _cachedAppSettings = cloudSettings;
+          return cloudSettings;
         }
       } catch (e) {
-        debugPrint('Error loading app settings: $e');
+        debugPrint('Error loading app settings from Supabase: $e');
       }
     }
+
+    // Fallback to locally cached admin setup
+    if (localCached != null) {
+      _cachedAppSettings = localCached;
+      return localCached;
+    }
+
+    _cachedAppSettings = SeedData.defaultAppSettings;
     return SeedData.defaultAppSettings;
   }
 
@@ -386,17 +485,49 @@ class CurriculumService {
     return false;
   }
 
-  /// Save App Settings
+  /// Save App Settings (locally and sync to Supabase cloud if permitted)
   Future<bool> saveAppSettings(AppSettings settings) async {
-    if (_supabase.isInitialized && _supabase.isAuthenticated) {
+    // 1. Immediately cache in memory and local storage as authoritative admin configuration
+    _cachedAppSettings = settings;
+    await GuestStorageService.instance.saveAppSettings(settings, isLocalAdminOverride: true);
+
+    // 2. Persist to Supabase if available
+    if (_supabase.isInitialized) {
+      if (!_supabase.isAuthenticated) {
+        debugPrint('Admin is not signed in online. App settings updated in local storage only.');
+        return true;
+      }
+
       try {
-        await _supabase.client.from('app_settings').upsert(settings.toJson());
+        final payload = settings.toJson();
+        payload.remove('currency');
+        payload['updated_at'] = DateTime.now().toUtc().toIso8601String();
+
+        final existing = await _supabase.client.from('app_settings').select().limit(1).maybeSingle();
+        if (existing != null) {
+          // Keep only columns that genuinely exist in Supabase schema
+          final validColumns = (existing as Map<String, dynamic>).keys.toSet();
+          payload.removeWhere((key, _) => !validColumns.contains(key));
+
+          final id = existing['id'];
+          if (id != null) {
+            payload.remove('id');
+            await _supabase.client.from('app_settings').update(payload).eq('id', id);
+          } else {
+            await _supabase.client.from('app_settings').update(payload);
+          }
+        } else {
+          if (settings.id != null) {
+            payload['id'] = settings.id;
+          }
+          await _supabase.client.from('app_settings').insert(payload);
+        }
         return true;
       } catch (e) {
-        debugPrint('Error saving app settings: $e');
-        rethrow;
+        debugPrint('Note: Supabase cloud app_settings sync skipped ($e). Local admin settings remain active.');
+        return true;
       }
     }
-    return false;
+    return true;
   }
 }

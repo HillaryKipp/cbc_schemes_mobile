@@ -30,7 +30,10 @@ class SchemeDataTable extends StatelessWidget {
     required Function(List<String>) onSaved,
   }) async {
     final curriculum = CurriculumService.instance;
-    final bank = await curriculum.getContentBankForSubStrand(subStrandId: 'any');
+    final bank = await curriculum.getContentBankForSubStrand(
+      subStrandId: row.subStrandId ?? 'any',
+      referenceBookId: referenceBookTitle,
+    );
 
     List<String> options = [];
     if (categoryName == 'Outcomes') {

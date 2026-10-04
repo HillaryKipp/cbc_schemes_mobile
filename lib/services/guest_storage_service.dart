@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config/app_config.dart';
+import '../models/app_settings.dart';
 import '../models/guest_scheme.dart';
 
 class GuestStorageService {
@@ -158,5 +159,64 @@ class GuestStorageService {
   /// Clear user account on logout
   Future<void> clearUserAccount() async {
     await prefs.remove(AppConfig.userAccountKey);
+  }
+
+  static const String appSettingsKey = 'cbc:app_settings';
+  static const String appSettingsOverrideKey = 'cbc:app_settings_override';
+  static const String appSettingsUpdatedAtKey = 'cbc:app_settings_updated_at';
+
+  /// Save cached app settings, optionally marking as an explicit local admin configuration
+  Future<void> saveAppSettings(AppSettings settings, {bool isLocalAdminOverride = true}) async {
+    try {
+      await prefs.setString(appSettingsKey, jsonEncode(settings.toJson()));
+      await prefs.setBool(appSettingsOverrideKey, isLocalAdminOverride);
+      if (isLocalAdminOverride) {
+        await prefs.setString(appSettingsUpdatedAtKey, DateTime.now().toUtc().toIso8601String());
+      }
+    } catch (e) {
+      debugPrint('Error saving cached app settings: $e');
+    }
+  }
+
+  /// Get cached app settings
+  AppSettings? getAppSettings() {
+    try {
+      final jsonStr = prefs.getString(appSettingsKey);
+      if (jsonStr == null || jsonStr.isEmpty) return null;
+      return AppSettings.fromJson(jsonDecode(jsonStr) as Map<String, dynamic>);
+    } catch (e) {
+      debugPrint('Error reading cached app settings: $e');
+      return null;
+    }
+  }
+
+  /// Check whether the local device has an explicit admin settings configuration
+  bool hasLocalAppSettingsOverride() {
+    try {
+      return prefs.getBool(appSettingsOverrideKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Returns when the local admin settings were last updated
+  DateTime? getAppSettingsUpdatedAt() {
+    try {
+      final str = prefs.getString(appSettingsUpdatedAtKey);
+      if (str != null && str.isNotEmpty) {
+        return DateTime.tryParse(str);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Reset the local override so the app fetches latest cloud settings
+  Future<void> clearLocalAppSettingsOverride() async {
+    try {
+      await prefs.remove(appSettingsOverrideKey);
+      await prefs.remove(appSettingsUpdatedAtKey);
+    } catch (e) {
+      debugPrint('Error clearing local app settings override: $e');
+    }
   }
 }

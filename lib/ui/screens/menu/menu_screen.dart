@@ -7,6 +7,7 @@ import '../../../services/guest_storage_service.dart';
 import '../../../state/auth_provider.dart';
 import '../../../state/scheme_list_provider.dart';
 import '../admin/admin_screen.dart';
+import '../auth/auth_modal.dart';
 import '../saved/saved_screen.dart';
 
 class MenuScreen extends StatefulWidget {
@@ -54,101 +55,7 @@ class _MenuScreenState extends State<MenuScreen> {
     );
   }
 
-  void _showAdminLoginDialog() {
-    final emailCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
-    bool isSubmitting = false;
 
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: const Row(
-              children: [
-                Icon(Icons.admin_panel_settings_rounded, color: AppTheme.primaryGreen),
-                SizedBox(width: 8),
-                Text('Admin Login', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Sign in as administrator to manage grades, subjects, strands, sub-strands, and app payment settings.',
-                  style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: emailCtrl,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'Admin Email',
-                    prefixIcon: Icon(Icons.email_outlined, size: 20),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: passCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Password',
-                    prefixIcon: Icon(Icons.lock_outline, size: 20),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel', style: TextStyle(color: AppTheme.textMuted)),
-              ),
-              ElevatedButton(
-                onPressed: isSubmitting
-                    ? null
-                    : () async {
-                        final email = emailCtrl.text.trim();
-                        final pass = passCtrl.text.trim();
-                        if (email.isEmpty || pass.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Please enter admin credentials')),
-                          );
-                          return;
-                        }
-
-                        setModalState(() => isSubmitting = true);
-                        final auth = context.read<AuthProvider>();
-                        final ok = await auth.signInWithEmail(email, pass);
-                        setModalState(() => isSubmitting = false);
-
-                        if (ok && context.mounted) {
-                          Navigator.pop(ctx);
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (c) => const AdminScreen()),
-                          );
-                        } else if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(auth.errorMessage ?? 'Admin authentication failed')),
-                          );
-                        }
-                      },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryGreen,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                child: isSubmitting
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Sign In to Portal'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
 
   @override
   void dispose() {
@@ -175,6 +82,89 @@ class _MenuScreenState extends State<MenuScreen> {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // Account Status & Sign In/Out Card
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.borderSubtle),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 22,
+                    backgroundColor: authProvider.isAdmin
+                        ? const Color(0xFFFEF3C7)
+                        : AppTheme.primaryGreenLight,
+                    child: Icon(
+                      authProvider.isAdmin
+                          ? Icons.admin_panel_settings_rounded
+                          : Icons.school_rounded,
+                      color: authProvider.isAdmin
+                          ? const Color(0xFFD97706)
+                          : AppTheme.primaryGreen,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          authProvider.isAdmin
+                              ? 'Administrator Portal'
+                              : (authProvider.userDisplayName.isNotEmpty ? authProvider.userDisplayName : 'Teacher Mode'),
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: AppTheme.textDark),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          authProvider.isAdmin
+                              ? '${authProvider.userEmail} • Verified Admin'
+                              : 'Offline-first • Schemes stored on device',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (authProvider.isAdmin)
+                    OutlinedButton(
+                      onPressed: () async {
+                        await authProvider.signOut();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Signed out successfully.')),
+                          );
+                        }
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.errorRed,
+                        side: BorderSide(color: Colors.red.shade200),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                      child: const Text('Sign Out', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      onPressed: () => AuthModal.show(context),
+                      icon: const Icon(Icons.admin_panel_settings_outlined, size: 16),
+                      label: const Text('Admin', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.primaryGreen,
+                        side: const BorderSide(color: AppTheme.primaryGreen),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
             // Teacher Profile & Cover Preferences
             Container(
               padding: const EdgeInsets.all(16),
@@ -353,7 +343,7 @@ class _MenuScreenState extends State<MenuScreen> {
                       MaterialPageRoute(builder: (ctx) => const AdminScreen()),
                     );
                   } else {
-                    _showAdminLoginDialog();
+                    AuthModal.show(context);
                   }
                 },
               ),

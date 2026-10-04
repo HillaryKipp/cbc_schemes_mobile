@@ -82,19 +82,29 @@ class SchemeGenerator {
     int totalLessons,
   ) {
     if (itemIds.isEmpty) return [];
-    if (totalLessons <= 1 || itemIds.length == 1) return itemIds;
+    if (totalLessons <= 0 || itemIds.length == 1) return itemIds;
+
+    final numLessons = max(1, totalLessons);
+    final safeLesson = max(0, lessonIndex % numLessons);
 
     // Case A: More (or equal) lessons than items (e.g. 15 lessons, 3 outcomes)
-    if (totalLessons >= itemIds.length) {
-      final idx = ((lessonIndex / totalLessons) * itemIds.length).floor().clamp(0, itemIds.length - 1);
+    if (numLessons >= itemIds.length) {
+      final idx = ((safeLesson / numLessons) * itemIds.length).floor().clamp(0, itemIds.length - 1);
       return [itemIds[idx]];
     }
 
     // Case B: More items than lessons (e.g. 5 items, 2 lessons)
-    final start = ((lessonIndex / totalLessons) * itemIds.length).floor();
-    final end = (((lessonIndex + 1) / totalLessons) * itemIds.length).floor();
-    final slice = itemIds.sublist(start, end.clamp(start + 1, itemIds.length));
-    return slice.isNotEmpty ? slice : [itemIds[start.clamp(0, itemIds.length - 1)]];
+    final start = ((safeLesson / numLessons) * itemIds.length).floor().clamp(0, itemIds.length - 1);
+    final rawEnd = (((safeLesson + 1) / numLessons) * itemIds.length).ceil();
+    final minEnd = min(start + 1, itemIds.length);
+    final end = rawEnd.clamp(minEnd, itemIds.length);
+
+    if (start < end && end <= itemIds.length) {
+      final slice = itemIds.sublist(start, end);
+      if (slice.isNotEmpty) return slice;
+    }
+
+    return [itemIds[start.clamp(0, itemIds.length - 1)]];
   }
 
   /// Auto-Distribution across 3 Terms filling 100% of available teaching slots
@@ -153,11 +163,11 @@ class SchemeGenerator {
     } else if (n == 2) {
       count1 = 1; count2 = 1; count3 = 0;
     } else {
-      count1 = (n * (cap1 / totalCap)).round().clamp(1, n - 2);
+      count1 = (n * (cap1 / totalCap)).round().clamp(1, max(1, n - 2));
       final remaining = n - count1;
       final term23Cap = cap2 + cap3;
-      count2 = (remaining * (cap2 / term23Cap)).round().clamp(1, remaining - 1);
-      count3 = remaining - count2;
+      count2 = (remaining * (cap2 / term23Cap)).round().clamp(1, max(1, remaining - 1));
+      count3 = max(0, remaining - count2);
     }
 
     final termSubStrands = <int, List<({Map<String, dynamic> strand, Map<String, dynamic> subStrand})>>{
@@ -487,10 +497,13 @@ class SchemeGenerator {
         lessonInCurrentSubStrand = 0;
       }
 
-      // If we reached the end of entries, loop or stay on last
-      final currentEntry = planEntryIndex < scaledPlanEntries.length
-          ? scaledPlanEntries[planEntryIndex]
-          : scaledPlanEntries.last;
+      // If we reached the end of entries, wrap around smoothly
+      if (planEntryIndex >= scaledPlanEntries.length) {
+        planEntryIndex = 0;
+        lessonInCurrentSubStrand = 0;
+      }
+
+      final currentEntry = scaledPlanEntries[planEntryIndex];
 
       final strand = currentEntry.strand;
       final subStrand = currentEntry.subStrand;

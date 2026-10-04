@@ -4,8 +4,13 @@ class AppConfig {
   static const String appVersion = '1.0.0';
   static const String adminEmail = String.fromEnvironment(
     'ADMIN_EMAIL',
-    defaultValue: 'admin@cbcschemes.app',
+    defaultValue: 'ruttohkip4@gmail.com',
   );
+  static const List<String> adminEmails = [
+    'ruttohkip4@gmail.com',
+    'kiprutoinbusiness@gmail.com',
+    'admin@cbcschemes.app',
+  ];
   static const String supportEmail = String.fromEnvironment(
     'SUPPORT_EMAIL',
     defaultValue: 'support@cbcschemes.app',
