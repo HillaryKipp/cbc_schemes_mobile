@@ -269,7 +269,7 @@ class SchemeDetailScreen extends StatelessWidget {
             height: 48,
             child: ElevatedButton.icon(
               onPressed: () => _navigateToGenerate(context),
-              icon: const Icon(Icons.auto_awesome, size: 18),
+              icon: const Icon(Icons.note_add_rounded, size: 18),
               label: const Text('Generate This Scheme'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primaryGreen,

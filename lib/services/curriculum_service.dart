@@ -87,18 +87,21 @@ class CurriculumService {
 
   /// Fetch reference books for a subject
   Future<List<ReferenceBook>> getReferenceBooks(String subjectId) async {
-    if (_supabase.isInitialized && _isUuid(subjectId)) {
-      try {
-        final res = await _supabase.client
-            .from('reference_books')
-            .select()
-            .eq('subject_id', subjectId);
-        if (res.isNotEmpty) {
+    if (_supabase.isInitialized) {
+      if (_isUuid(subjectId)) {
+        try {
+          final res = await _supabase.client
+              .from('reference_books')
+              .select()
+              .eq('subject_id', subjectId)
+              .order('name', ascending: true);
           return (res as List).map((e) => ReferenceBook.fromJson(e as Map<String, dynamic>)).toList();
+        } catch (e) {
+          debugPrint('Error loading reference books: $e');
+          return [];
         }
-      } catch (e) {
-        debugPrint('Error loading reference books: $e');
       }
+      return [];
     }
     final filtered = SeedData.defaultReferenceBooks.where((b) => b.subjectId == subjectId).toList();
     if (filtered.isNotEmpty) return filtered;
@@ -130,14 +133,15 @@ class CurriculumService {
   /// Fetch strands and sub-strands ordered by order_index
   Future<List<Strand>> getStrandsWithSubStrands(String subjectId) async {
     if (_supabase.isInitialized && _isUuid(subjectId)) {
-      try {
-        final strandsRes = await _supabase.client
-            .from('strands')
-            .select('*, sub_strands(*)')
-            .eq('subject_id', subjectId)
-            .order('order_index', ascending: true);
+      Object? lastError;
+      for (int attempt = 0; attempt < 2; attempt++) {
+        try {
+          final strandsRes = await _supabase.client
+              .from('strands')
+              .select('*, sub_strands(*)')
+              .eq('subject_id', subjectId)
+              .order('order_index', ascending: true);
 
-        if (strandsRes.isNotEmpty) {
           return (strandsRes as List).map((strandJson) {
             final subStrandsRaw = strandJson['sub_strands'] as List<dynamic>? ?? [];
             final subStrands = subStrandsRaw
@@ -146,14 +150,161 @@ class CurriculumService {
               ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
             return Strand.fromJson(strandJson as Map<String, dynamic>, subStrands: subStrands);
           }).toList();
+        } catch (e) {
+          lastError = e;
+          debugPrint('Error loading strands with sub-strands (attempt ${attempt + 1}): $e');
+          if (attempt == 0) {
+            await Future.delayed(const Duration(milliseconds: 400));
+          }
         }
-      } catch (e) {
-        debugPrint('Error loading strands with sub-strands: $e');
       }
+      throw Exception('Unable to load curriculum strands from server. Please check your internet connection and try again. ($lastError)');
     }
     final filtered = SeedData.defaultStrands.where((s) => s.subjectId == subjectId).toList();
     if (filtered.isNotEmpty) return filtered;
     return SeedData.defaultStrands;
+  }
+
+  /// Fetch all assessment methods directly from Supabase (matches web fetchAssessmentMethods)
+  Future<List<AssessmentMethod>> getAssessmentMethods() async {
+    if (_supabase.isInitialized) {
+      for (int attempt = 0; attempt < 2; attempt++) {
+        try {
+          final res = await _supabase.client
+              .from('assessment_methods')
+              .select()
+              .order('order_index', ascending: true);
+          return (res as List)
+              .map((e) => AssessmentMethod.fromJson(e as Map<String, dynamic>))
+              .toList();
+        } catch (e) {
+          debugPrint('Error loading assessment methods (attempt ${attempt + 1}): $e');
+          if (attempt == 0) {
+            await Future.delayed(const Duration(milliseconds: 300));
+          }
+        }
+      }
+    }
+    return SeedData.defaultAssessments;
+  }
+
+  /// Bulk-fetch Content Banks for multiple SubStrands in 5 parallel queries (matches web fetchContent)
+  Future<({
+    Map<String, List<LearningOutcome>> outcomesBySubStrand,
+    Map<String, List<KeyInquiryQuestion>> questionsBySubStrand,
+    Map<String, List<LearningExperience>> experiencesBySubStrand,
+    Map<String, List<LearningResource>> resourcesBySubStrand,
+    List<AssessmentMethod> assessments,
+  })> getBulkContentBankForSubStrands(List<String> subStrandIds) async {
+    final uniqueIds = subStrandIds.toSet().toList();
+    final outcomesMap = <String, List<LearningOutcome>>{
+      for (final id in uniqueIds) id: [],
+    };
+    final questionsMap = <String, List<KeyInquiryQuestion>>{
+      for (final id in uniqueIds) id: [],
+    };
+    final experiencesMap = <String, List<LearningExperience>>{
+      for (final id in uniqueIds) id: [],
+    };
+    final resourcesMap = <String, List<LearningResource>>{
+      for (final id in uniqueIds) id: [],
+    };
+
+    if (uniqueIds.isEmpty) {
+      final assessments = await getAssessmentMethods();
+      return (
+        outcomesBySubStrand: outcomesMap,
+        questionsBySubStrand: questionsMap,
+        experiencesBySubStrand: experiencesMap,
+        resourcesBySubStrand: resourcesMap,
+        assessments: assessments,
+      );
+    }
+
+    final uuidIds = uniqueIds.where(_isUuid).toList();
+    if (_supabase.isInitialized && uuidIds.isNotEmpty) {
+      Object? lastError;
+      for (int attempt = 0; attempt < 2; attempt++) {
+        try {
+          final results = await Future.wait([
+            _supabase.client
+                .from('learning_outcomes')
+                .select()
+                .inFilter('sub_strand_id', uuidIds)
+                .order('order_index', ascending: true),
+            _supabase.client
+                .from('key_inquiry_questions')
+                .select()
+                .inFilter('sub_strand_id', uuidIds)
+                .order('order_index', ascending: true),
+            _supabase.client
+                .from('learning_experiences')
+                .select()
+                .inFilter('sub_strand_id', uuidIds)
+                .order('order_index', ascending: true),
+            _supabase.client
+                .from('learning_resources')
+                .select()
+                .inFilter('sub_strand_id', uuidIds)
+                .order('order_index', ascending: true),
+            _supabase.client
+                .from('assessment_methods')
+                .select()
+                .order('order_index', ascending: true),
+          ]);
+
+          for (final item in (results[0] as List)) {
+            final o = LearningOutcome.fromJson(item as Map<String, dynamic>);
+            outcomesMap.putIfAbsent(o.subStrandId, () => []).add(o);
+          }
+          for (final item in (results[1] as List)) {
+            final q = KeyInquiryQuestion.fromJson(item as Map<String, dynamic>);
+            questionsMap.putIfAbsent(q.subStrandId, () => []).add(q);
+          }
+          for (final item in (results[2] as List)) {
+            final ex = LearningExperience.fromJson(item as Map<String, dynamic>);
+            experiencesMap.putIfAbsent(ex.subStrandId, () => []).add(ex);
+          }
+          for (final item in (results[3] as List)) {
+            final r = LearningResource.fromJson(item as Map<String, dynamic>);
+            resourcesMap.putIfAbsent(r.subStrandId, () => []).add(r);
+          }
+          final dbAssessments = (results[4] as List)
+              .map((e) => AssessmentMethod.fromJson(e as Map<String, dynamic>))
+              .toList();
+
+          return (
+            outcomesBySubStrand: outcomesMap,
+            questionsBySubStrand: questionsMap,
+            experiencesBySubStrand: experiencesMap,
+            resourcesBySubStrand: resourcesMap,
+            assessments: dbAssessments.isNotEmpty ? dbAssessments : SeedData.defaultAssessments,
+          );
+        } catch (e) {
+          lastError = e;
+          debugPrint('Error bulk-loading content bank from Supabase (attempt ${attempt + 1}): $e');
+          if (attempt == 0) {
+            await Future.delayed(const Duration(milliseconds: 400));
+          }
+        }
+      }
+      throw Exception('Unable to load curriculum content from server. Please check your internet connection and try again. ($lastError)');
+    }
+
+    // Offline / Seed Fallback only
+    for (final id in uniqueIds) {
+      outcomesMap[id] = SeedData.defaultOutcomes.where((o) => o.subStrandId == id).toList();
+      questionsMap[id] = SeedData.defaultQuestions.where((q) => q.subStrandId == id).toList();
+      experiencesMap[id] = SeedData.defaultExperiences.where((e) => e.subStrandId == id).toList();
+      resourcesMap[id] = SeedData.defaultResources.where((r) => r.subStrandId == id).toList();
+    }
+    return (
+      outcomesBySubStrand: outcomesMap,
+      questionsBySubStrand: questionsMap,
+      experiencesBySubStrand: experiencesMap,
+      resourcesBySubStrand: resourcesMap,
+      assessments: SeedData.defaultAssessments,
+    );
   }
 
   /// Fetch Content Banks for a given SubStrand
@@ -218,40 +369,16 @@ class CurriculumService {
             .map((e) => AssessmentMethod.fromJson(e as Map<String, dynamic>))
             .toList();
 
-        // If specific tables are populated in the database, use them; otherwise provide standard CBC defaults
         return (
-          outcomes: dbOutcomes.isNotEmpty ? dbOutcomes : [
-            LearningOutcome(
-              id: 'out-gen-$subStrandId',
-              subStrandId: subStrandId,
-              content: 'Demonstrate core competencies, acquire practical knowledge, and apply concepts learned in real-life contexts.',
-            ),
-          ],
-          questions: dbQuestions.isNotEmpty ? dbQuestions : [
-            KeyInquiryQuestion(
-              id: 'kiq-gen-$subStrandId',
-              subStrandId: subStrandId,
-              question: 'How does this concept apply in real-life Kenyan situations?',
-            ),
-          ],
-          experiences: dbExperiences.isNotEmpty ? dbExperiences : [
-            LearningExperience(
-              id: 'exp-gen-$subStrandId',
-              subStrandId: subStrandId,
-              description: 'Learners work collaboratively in pairs and groups using concrete learning materials to explore key ideas.',
-            ),
-          ],
-          resources: dbResources.isNotEmpty ? dbResources : [
-            LearningResource(
-              id: 'res-gen-$subStrandId',
-              subStrandId: subStrandId,
-              title: 'KICD Curriculum Designs, Approved Course Books, Teacher\'s Guide, Charts, Realia',
-            ),
-          ],
+          outcomes: dbOutcomes,
+          questions: dbQuestions,
+          experiences: dbExperiences,
+          resources: dbResources,
           assessments: dbAssessments.isNotEmpty ? dbAssessments : SeedData.defaultAssessments,
         );
       } catch (e) {
         debugPrint('Error loading sub-strand content bank from Supabase: $e');
+        rethrow;
       }
     }
 
@@ -260,37 +387,13 @@ class CurriculumService {
     final questions = SeedData.defaultQuestions.where((q) => q.subStrandId == subStrandId).toList();
     final experiences = SeedData.defaultExperiences.where((e) => e.subStrandId == subStrandId).toList();
     final resources = SeedData.defaultResources.where((r) => r.subStrandId == subStrandId).toList();
-    final assessments = SeedData.defaultAssessments;
+    final assessments = await getAssessmentMethods();
 
     return (
-      outcomes: outcomes.isNotEmpty ? outcomes : [
-        LearningOutcome(
-          id: 'out-gen-$subStrandId',
-          subStrandId: subStrandId,
-          content: 'By the end of the lesson, the learner should be able to: demonstrate core concepts, solve practical problems, and appreciate CBC values.',
-        ),
-      ],
-      questions: questions.isNotEmpty ? questions : [
-        KeyInquiryQuestion(
-          id: 'kiq-gen-$subStrandId',
-          subStrandId: subStrandId,
-          question: 'How does this concept apply in real-life Kenyan situations?',
-        ),
-      ],
-      experiences: experiences.isNotEmpty ? experiences : [
-        LearningExperience(
-          id: 'exp-gen-$subStrandId',
-          subStrandId: subStrandId,
-          description: 'Learners work in collaborative groups using charts, concrete objects, and digital resources to explore key ideas.',
-        ),
-      ],
-      resources: resources.isNotEmpty ? resources : [
-        LearningResource(
-          id: 'res-gen-$subStrandId',
-          subStrandId: subStrandId,
-          title: 'KICD Curriculum Designs, Approved Course Books, Charts, Realia',
-        ),
-      ],
+      outcomes: outcomes,
+      questions: questions,
+      experiences: experiences,
+      resources: resources,
       assessments: assessments,
     );
   }

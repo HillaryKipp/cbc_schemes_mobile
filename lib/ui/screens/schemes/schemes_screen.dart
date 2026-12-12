@@ -3,6 +3,7 @@ import '../../../core/config/theme.dart';
 import '../../../models/grade.dart';
 import '../../../models/subject.dart';
 import '../../../services/curriculum_service.dart';
+import '../../widgets/app_preloader.dart';
 
 class SchemesScreen extends StatefulWidget {
   final Grade? selectedGrade;
@@ -72,8 +73,10 @@ class _SchemesScreenState extends State<SchemesScreen> {
     if (_isLoading) {
       return const Scaffold(
         backgroundColor: AppTheme.surfaceBg,
-        body: Center(
-          child: CircularProgressIndicator(color: AppTheme.primaryBlue),
+        body: AppLoadingView(
+          title: 'Loading Learning Areas',
+          subtitle: 'Preparing KICD grades and subjects...',
+          color: AppTheme.primaryBlue,
         ),
       );
     }
@@ -349,7 +352,7 @@ class _SchemesScreenState extends State<SchemesScreen> {
                 // Select & Generate Button
                 ElevatedButton.icon(
                   onPressed: () => _handlePick(context, grade, subject),
-                  icon: const Icon(Icons.auto_awesome, size: 14),
+                  icon: const Icon(Icons.note_add_rounded, size: 14),
                   label: const Text('Generate', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primaryBlue,

@@ -13,6 +13,7 @@ import '../../../services/mpesa_service.dart';
 import '../../../services/pdf_export_service.dart';
 import '../../../services/scheme_generator.dart';
 import '../../../services/scheme_share_service.dart';
+import '../../widgets/app_preloader.dart';
 import '../../widgets/whatsapp_support_button.dart';
 
 class SchemePreviewScreen extends StatefulWidget {
@@ -29,6 +30,7 @@ class SchemePreviewScreen extends StatefulWidget {
 
 class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
   bool _isExporting = false;
+  String _exportStatusMessage = 'Exporting scheme...';
   bool _isPopulatingRows = false;
   late Scheme _currentScheme;
   late final TransformationController _transformationController;
@@ -122,6 +124,9 @@ class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
       final appSettings = await CurriculumService.instance.getAppSettings();
       if (!mounted) return false;
 
+      // Hide the bar spinner while the M-Pesa checkout sheet is open
+      setState(() => _isExporting = false);
+
       final success = await MpesaService.instance.showMpesaCheckoutSheet(
         context: context,
         scheme: _currentScheme,
@@ -145,12 +150,28 @@ class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
   }
 
   Future<void> _handleDownload(String type) async {
-    final allowed = await _verifyAccess();
-    if (!allowed || !mounted) return;
+    if (_isExporting) return;
 
-    setState(() => _isExporting = true);
+    setState(() {
+      _isExporting = true;
+      _exportStatusMessage = 'Checking access...';
+    });
 
     try {
+      final allowed = await _verifyAccess();
+      if (!allowed || !mounted) return;
+
+      final statusLabel = switch (type) {
+        'print' => 'Preparing print preview...',
+        'pdf' => 'Generating PDF document...',
+        'docx' => 'Generating Word (DOCX)...',
+        _ => 'Exporting scheme...',
+      };
+      setState(() {
+        _isExporting = true;
+        _exportStatusMessage = statusLabel;
+      });
+
       if (type == 'print') {
         await PdfExportService.printScheme(_currentScheme);
       } else if (type == 'pdf') {
@@ -172,12 +193,28 @@ class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
   }
 
   Future<void> _handleShare(String channel) async {
-    final allowed = await _verifyAccess();
-    if (!allowed || !mounted) return;
+    if (_isExporting) return;
 
-    setState(() => _isExporting = true);
+    setState(() {
+      _isExporting = true;
+      _exportStatusMessage = 'Checking access...';
+    });
 
     try {
+      final allowed = await _verifyAccess();
+      if (!allowed || !mounted) return;
+
+      final statusLabel = switch (channel) {
+        'whatsapp' => 'Preparing WhatsApp share...',
+        'email' => 'Preparing email attachment...',
+        'docx' => 'Preparing Word file...',
+        _ => 'Preparing PDF to share...',
+      };
+      setState(() {
+        _isExporting = true;
+        _exportStatusMessage = statusLabel;
+      });
+
       if (channel == 'whatsapp') {
         await SchemeShareService.shareViaWhatsApp(context, _currentScheme);
       } else if (channel == 'email') {
@@ -214,6 +251,7 @@ class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
+        var isSaving = false;
         return Padding(
           padding: EdgeInsets.only(
             left: 20,
@@ -279,35 +317,45 @@ class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
               SizedBox(
                 width: double.infinity,
                 height: 48,
-                child: ElevatedButton.icon(
-                  onPressed: () async {
-                    final updated = _currentScheme.copyWith(
-                      schoolName: schoolCtrl.text.trim(),
-                      teacherName: teacherCtrl.text.trim(),
-                      tscNumber: tscCtrl.text.trim(),
-                      hodName: hodCtrl.text.trim(),
-                    );
-                    setState(() => _currentScheme = updated);
-                    GuestStorageService.instance.saveTeacherProfile(
-                      schoolName: schoolCtrl.text.trim(),
-                      teacherName: teacherCtrl.text.trim(),
-                      tscNumber: tscCtrl.text.trim(),
-                      hodName: hodCtrl.text.trim(),
-                    );
-                    await GuestStorageService.instance.saveGuestScheme(updated.toGuestScheme());
-                    if (!ctx.mounted) return;
-                    Navigator.pop(ctx);
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Cover details updated successfully!')),
+                child: StatefulBuilder(
+                  builder: (btnCtx, setBtnState) {
+                    return ElevatedButton.icon(
+                      onPressed: isSaving
+                          ? null
+                          : () async {
+                              setBtnState(() => isSaving = true);
+                              final updated = _currentScheme.copyWith(
+                                schoolName: schoolCtrl.text.trim(),
+                                teacherName: teacherCtrl.text.trim(),
+                                tscNumber: tscCtrl.text.trim(),
+                                hodName: hodCtrl.text.trim(),
+                              );
+                              setState(() => _currentScheme = updated);
+                              await GuestStorageService.instance.saveTeacherProfile(
+                                schoolName: schoolCtrl.text.trim(),
+                                teacherName: teacherCtrl.text.trim(),
+                                tscNumber: tscCtrl.text.trim(),
+                                hodName: hodCtrl.text.trim(),
+                              );
+                              await GuestStorageService.instance.saveGuestScheme(updated.toGuestScheme());
+                              if (!ctx.mounted) return;
+                              Navigator.pop(ctx);
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Cover details updated successfully!')),
+                              );
+                            },
+                      icon: isSaving ? const AppButtonSpinner() : const Icon(Icons.check, size: 18),
+                      label: Text(
+                        isSaving ? 'Saving...' : 'Save Cover Details',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryBlue,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
                     );
                   },
-                  icon: const Icon(Icons.check, size: 18),
-                  label: const Text('Save Cover Details', style: TextStyle(fontWeight: FontWeight.w700)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryBlue,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
                 ),
               ),
             ],
@@ -363,18 +411,10 @@ class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
         floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
         floatingActionButton: _buildFloatingActionBar(),
         body: _isPopulatingRows
-            ? const Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    CircularProgressIndicator(color: AppTheme.primaryBlue),
-                    SizedBox(height: 14),
-                    Text(
-                      'Generating complete CBC scheme rows...',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: AppTheme.textDark),
-                    ),
-                  ],
-                ),
+            ? const AppLoadingView(
+                title: 'Generating Complete Scheme Rows',
+                subtitle: 'Building KICD-aligned lessons and learning outcomes...',
+                color: AppTheme.primaryBlue,
               )
             : sortedRows.isEmpty
                 ? Center(
@@ -447,18 +487,10 @@ class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
                           canDebug: false,
                           useActions: false,
                           previewPageMargin: const EdgeInsets.only(left: 8, right: 8, top: 8, bottom: 84),
-                          loadingWidget: const Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                CircularProgressIndicator(color: AppTheme.primaryBlue),
-                                SizedBox(height: 12),
-                                Text(
-                                  'Rendering official print-ready PDF scheme document...',
-                                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppTheme.textDark),
-                                ),
-                              ],
-                            ),
+                          loadingWidget: const AppLoadingView(
+                            title: 'Rendering Print-Ready PDF',
+                            subtitle: 'Formatting your official CBC scheme of work...',
+                            color: AppTheme.primaryBlue,
                           ),
                         ),
                       ),
@@ -562,18 +594,17 @@ class _SchemePreviewScreenState extends State<SchemePreviewScreen> {
         ],
       ),
       child: _isExporting
-          ? const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryBlue),
+                  const AppButtonSpinner(color: AppTheme.primaryBlue),
+                  const SizedBox(width: 10),
+                  Text(
+                    _exportStatusMessage,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.primaryBlue),
                   ),
-                  SizedBox(width: 10),
-                  Text('Exporting scheme...', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.primaryBlue)),
                 ],
               ),
             )

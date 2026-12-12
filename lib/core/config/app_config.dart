@@ -13,7 +13,7 @@ class AppConfig {
   ];
   static const String supportEmail = String.fromEnvironment(
     'SUPPORT_EMAIL',
-    defaultValue: 'support@cbcschemes.app',
+    defaultValue: 'kiprutoinbusiness@gmail.com',
   );
   static const String whatsappSupportNumber = '254734232994';
   static const String supportPhone = '0734232994';
@@ -21,18 +21,25 @@ class AppConfig {
   // Supabase Configuration
   static const String supabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',
-    defaultValue: 'https://woaibqmgrqlvcduvmtpc.supabase.co',
+    defaultValue: 'https://wabefclkopuyrxmawqsy.supabase.co',
   );
 
   static const String supabaseAnonKey = String.fromEnvironment(
     'SUPABASE_PUBLISHABLE_KEY',
-    defaultValue: 'sb_publishable_gTNgTe0IjvAF-0tX697z-Q_Un_HXcdm',
+    defaultValue:
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndhYmVmY2xrb3B1eXJ4bWF3cXN5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIzNzEwMjgsImV4cCI6MjEwNzk0NzAyOH0.D8D-sHwuVBOUciAHiuJARhOZ_Dji1qWaEdc-tb6IRA0',
   );
 
   // Backend API URL (for Daraja M-Pesa STK push & payment query functions)
   static const String backendUrl = String.fromEnvironment(
     'BACKEND_URL',
     defaultValue: 'https://cbcschemes.co.ke',
+  );
+
+  // Public Privacy Policy URL (required for Google Play Store & in-app link)
+  static const String privacyPolicyUrl = String.fromEnvironment(
+    'PRIVACY_POLICY_URL',
+    defaultValue: 'https://cbcschemes.co.ke/privacy',
   );
 
   // Storage Keys (matches web localStorage key cbc:guest-schemes)

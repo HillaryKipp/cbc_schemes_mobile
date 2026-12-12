@@ -82,22 +82,24 @@ class SchemeGenerator {
     int totalLessons,
   ) {
     if (itemIds.isEmpty) return [];
-    if (totalLessons <= 0 || itemIds.length == 1) return itemIds;
+    if (totalLessons <= 1 || itemIds.length == 1) return itemIds;
 
-    final numLessons = max(1, totalLessons);
-    final safeLesson = max(0, lessonIndex % numLessons);
+    final safeLesson = max(0, lessonIndex);
 
     // Case A: More (or equal) lessons than items (e.g. 15 lessons, 3 outcomes)
-    if (numLessons >= itemIds.length) {
-      final idx = ((safeLesson / numLessons) * itemIds.length).floor().clamp(0, itemIds.length - 1);
+    if (totalLessons >= itemIds.length) {
+      final idx = ((safeLesson / totalLessons) * itemIds.length)
+          .floor()
+          .clamp(0, itemIds.length - 1);
       return [itemIds[idx]];
     }
 
     // Case B: More items than lessons (e.g. 5 items, 2 lessons)
-    final start = ((safeLesson / numLessons) * itemIds.length).floor().clamp(0, itemIds.length - 1);
-    final rawEnd = (((safeLesson + 1) / numLessons) * itemIds.length).ceil();
-    final minEnd = min(start + 1, itemIds.length);
-    final end = rawEnd.clamp(minEnd, itemIds.length);
+    final start = ((safeLesson / totalLessons) * itemIds.length)
+        .floor()
+        .clamp(0, itemIds.length - 1);
+    final rawEnd = (((safeLesson + 1) / totalLessons) * itemIds.length).floor();
+    final end = max(start + 1, rawEnd).clamp(start + 1, itemIds.length);
 
     if (start < end && end <= itemIds.length) {
       final slice = itemIds.sublist(start, end);
@@ -107,7 +109,21 @@ class SchemeGenerator {
     return [itemIds[start.clamp(0, itemIds.length - 1)]];
   }
 
-  /// Auto-Distribution across 3 Terms filling 100% of available teaching slots
+  /// Book-aware filtering matching web src/lib/curriculum.ts filterByBook
+  static List<T> filterByBook<T>(
+    List<T> items,
+    String? bookId,
+    String? Function(T) getBookId,
+  ) {
+    if (bookId == null || bookId.isEmpty) return items;
+    final specific = items.where((i) => getBookId(i) == bookId).toList();
+    if (specific.isNotEmpty) return specific;
+    return items.where((i) => getBookId(i) == null).toList();
+  }
+
+  /// Auto-Distribution across 3 Terms matching web src/lib/generate.ts
+  /// Distributes sub-strands proportionally by suggested_lessons, preserving order
+  /// and splitting cleanly across term boundaries with accurate per-sub-strand lessonOffset.
   static Map<int, List<TermSubStrandAssignment>> autoDistributeSubStrandsToTerms({
     required List<Map<String, dynamic>> strands,
     required List<Map<String, dynamic>> subStrands,
@@ -115,32 +131,15 @@ class SchemeGenerator {
   }) {
     final result = <int, List<TermSubStrandAssignment>>{1: [], 2: [], 3: []};
 
-    // If input is empty, synthesize core curriculum items so schemes and customizer are NEVER empty
-    var effectiveStrands = strands;
-    var effectiveSubStrands = subStrands;
-    if (effectiveStrands.isEmpty || effectiveSubStrands.isEmpty) {
-      effectiveStrands = [
-        {'id': 'synth-strand-1', 'name': 'Foundational Concepts & Exploration', 'order_index': 1},
-        {'id': 'synth-strand-2', 'name': 'Core Principles & Practical Applications', 'order_index': 2},
-        {'id': 'synth-strand-3', 'name': 'Inquiry, Values & Project Synthesis', 'order_index': 3},
-      ];
-      effectiveSubStrands = [
-        {'id': 'synth-sub-1-1', 'strand_id': 'synth-strand-1', 'name': 'Introduction & Key Principles', 'suggested_lessons': 8, 'order_index': 1},
-        {'id': 'synth-sub-1-2', 'strand_id': 'synth-strand-1', 'name': 'Skills Acquisition & Guided Practice', 'suggested_lessons': 8, 'order_index': 2},
-        {'id': 'synth-sub-2-1', 'strand_id': 'synth-strand-2', 'name': 'Collaborative & Hands-on Activities', 'suggested_lessons': 8, 'order_index': 1},
-        {'id': 'synth-sub-2-2', 'strand_id': 'synth-strand-2', 'name': 'Critical Thinking & Problem Solving', 'suggested_lessons': 8, 'order_index': 2},
-        {'id': 'synth-sub-3-1', 'strand_id': 'synth-strand-3', 'name': 'Project Work & Real-life Applications', 'suggested_lessons': 8, 'order_index': 1},
-        {'id': 'synth-sub-3-2', 'strand_id': 'synth-strand-3', 'name': 'Review, Synthesis & Consolidation', 'suggested_lessons': 8, 'order_index': 2},
-      ];
-    }
+    if (strands.isEmpty || subStrands.isEmpty) return result;
 
     // Sort strands sequentially by order_index
-    final sortedStrands = List<Map<String, dynamic>>.from(effectiveStrands)
+    final sortedStrands = List<Map<String, dynamic>>.from(strands)
       ..sort((a, b) => ((a['order_index'] as int?) ?? 0).compareTo((b['order_index'] as int?) ?? 0));
 
     final ordered = <({Map<String, dynamic> strand, Map<String, dynamic> subStrand})>[];
     for (final strand in sortedStrands) {
-      final sSubs = effectiveSubStrands
+      final sSubs = subStrands
           .where((s) => s['strand_id'] == strand['id'])
           .toList()
         ..sort((a, b) => ((a['order_index'] as int?) ?? 0).compareTo((b['order_index'] as int?) ?? 0));
@@ -149,92 +148,69 @@ class SchemeGenerator {
       }
     }
 
-    final capMap = {for (var c in termCapacities) c.termNumber: c.totalLessons};
-    final cap1 = (capMap[1] ?? 55) > 0 ? (capMap[1] ?? 55) : 55;
-    final cap2 = (capMap[2] ?? 60) > 0 ? (capMap[2] ?? 60) : 60;
-    final cap3 = (capMap[3] ?? 35) > 0 ? (capMap[3] ?? 35) : 35;
-    final termCaps = {1: cap1, 2: cap2, 3: cap3};
+    if (ordered.isEmpty) return result;
+
+    final totalCurriculumLessons = ordered.fold<int>(
+      0,
+      (sum, entry) => sum + max(1, int.tryParse(entry.subStrand['suggested_lessons']?.toString() ?? '1') ?? 1),
+    );
+
+    final capMap = {for (var c in termCapacities) c.termNumber: max(1, c.totalLessons)};
+    final cap1 = capMap[1] ?? 65;
+    final cap2 = capMap[2] ?? 70;
+    final cap3 = capMap[3] ?? 45;
     final totalCap = cap1 + cap2 + cap3;
 
-    final n = ordered.length;
-    int count1, count2, count3;
-    if (n == 1) {
-      count1 = 1; count2 = 0; count3 = 0;
-    } else if (n == 2) {
-      count1 = 1; count2 = 1; count3 = 0;
-    } else {
-      count1 = (n * (cap1 / totalCap)).round().clamp(1, max(1, n - 2));
-      final remaining = n - count1;
-      final term23Cap = cap2 + cap3;
-      count2 = (remaining * (cap2 / term23Cap)).round().clamp(1, max(1, remaining - 1));
-      count3 = max(0, remaining - count2);
-    }
+    final target1 = max(1, ((cap1 / totalCap) * totalCurriculumLessons).round());
+    final target2 = max(1, ((cap2 / totalCap) * totalCurriculumLessons).round());
+    final target3 = max(1, totalCurriculumLessons - target1 - target2);
+    final termTargets = {1: target1, 2: target2, 3: target3};
 
-    final termSubStrands = <int, List<({Map<String, dynamic> strand, Map<String, dynamic> subStrand})>>{
-      1: ordered.sublist(0, count1),
-      2: ordered.sublist(count1, count1 + count2),
-      3: ordered.sublist(count1 + count2, count1 + count2 + count3),
-    };
+    var currentTermNum = 1;
+    var remainingInCurrentTerm = termTargets[1]!;
 
-    // If any term has 0 sub-strands (e.g. n < 3), replicate from available so NO term is empty!
-    for (int t = 1; t <= 3; t++) {
-      if (termSubStrands[t]!.isEmpty) {
-        termSubStrands[t]!.add(ordered[(t - 1) % ordered.length]);
-      }
-    }
-
-    // Now for EACH term, allocate lessons so that their sum equals 100% of the available teaching slots!
-    for (int t = 1; t <= 3; t++) {
-      final subList = termSubStrands[t]!;
-      final targetSlots = termCaps[t]!;
-      final weights = subList.map((e) {
-        return (int.tryParse(e.subStrand['suggested_lessons']?.toString() ?? '1') ?? 1).clamp(1, 99);
-      }).toList();
-      final totalWeight = weights.fold<int>(0, (sum, w) => sum + w);
-
-      final termAllocations = <int>[];
-      var allocatedSum = 0;
-      for (int i = 0; i < subList.length; i++) {
-        final raw = ((weights[i] / totalWeight) * targetSlots).round().clamp(1, 999);
-        termAllocations.add(raw);
-        allocatedSum += raw;
-      }
-
-      // Adjust diff so allocatedSum matches targetSlots exactly (100% filled!)
-      var diff = targetSlots - allocatedSum;
-      var ptr = 0;
-      while (diff != 0 && termAllocations.isNotEmpty) {
-        final idx = ptr % termAllocations.length;
-        if (diff > 0) {
-          termAllocations[idx] += 1;
-          diff -= 1;
-        } else if (termAllocations[idx] > 1) {
-          termAllocations[idx] -= 1;
-          diff += 1;
-        }
-        ptr += 1;
-        if (ptr > 500) break;
-      }
-
+    for (final entry in ordered) {
+      final totalLessons = max(1, int.tryParse(entry.subStrand['suggested_lessons']?.toString() ?? '1') ?? 1);
+      var lessonsToPlace = totalLessons;
       var offset = 0;
-      for (int i = 0; i < subList.length; i++) {
-        final entry = subList[i];
-        final lessons = termAllocations[i];
-        result[t]!.add(TermSubStrandAssignment(
-          termNumber: t,
+
+      while (lessonsToPlace > 0) {
+        if (remainingInCurrentTerm <= 0) {
+          if (currentTermNum < 3) {
+            currentTermNum += 1;
+            remainingInCurrentTerm = termTargets[currentTermNum]!;
+          } else {
+            // Append remainder to Term 3
+            result[3]!.add(TermSubStrandAssignment(
+              termNumber: 3,
+              strandId: entry.strand['id'] as String,
+              subStrandId: entry.subStrand['id'] as String,
+              allocatedLessons: lessonsToPlace,
+              lessonOffset: offset,
+            ));
+            break;
+          }
+        }
+
+        final canTake = min(lessonsToPlace, remainingInCurrentTerm);
+        result[currentTermNum]!.add(TermSubStrandAssignment(
+          termNumber: currentTermNum,
           strandId: entry.strand['id'] as String,
           subStrandId: entry.subStrand['id'] as String,
-          allocatedLessons: lessons,
+          allocatedLessons: canTake,
           lessonOffset: offset,
         ));
-        offset += lessons;
+
+        lessonsToPlace -= canTake;
+        remainingInCurrentTerm -= canTake;
+        offset += canTake;
       }
     }
 
     return result;
   }
 
-  /// Generation Engine matching Flutter Mobile App Guide — CBC Schemes of Work
+  /// Generation Engine matching web src/lib/generate.ts
   static Future<Scheme> generateScheme({
     required Grade grade,
     required Subject subject,
@@ -244,9 +220,11 @@ class SchemeGenerator {
     required int weeks,
     required int lessonsPerWeek,
     String pacingMode = 'progressive', // 'progressive' (default) or 'comprehensive'
-    int? halfTermWeek, // defaults to week 8 for standard terms, or null if disabled
+    int? halfTermWeek, // null if disabled
+    bool halfTermExplicitlySet = false,
     List<int>? assessmentWeeks, // defaults to [weeks] (last week of term)
     List<TermSubStrandAssignment>? assignedSubStrands,
+    List<Strand>? preloadedStrands,
     String? bundleId,
     List<BundleTermInfo>? bundleTerms,
     String? schoolName,
@@ -258,25 +236,33 @@ class SchemeGenerator {
     final lpw = lessonsPerWeek > 0 ? lessonsPerWeek : 5;
     final totalSlots = CalendarUtils.calculateTotalSlots(weeks: weeks, lessonsPerWeek: lpw);
 
-    // Default milestone weeks matching Kenyan Academic Calendar
-    final resolvedHalfTermWeek = halfTermWeek ?? (weeks >= 10 ? 8 : null);
-    final resolvedAssessmentWeeks = assessmentWeeks ?? [weeks];
+    final termNumber = termName.toLowerCase().contains('3')
+        ? 3
+        : (termName.toLowerCase().contains('2') ? 2 : 1);
 
-    // 1. Fetch strands and ordered sub-strands
-    final strands = await curriculum.getStrandsWithSubStrands(subject.id);
+    // Default milestone weeks matching Kenyan Academic Calendar & web generate.ts
+    final rawHalfTerm = halfTermExplicitlySet
+        ? halfTermWeek
+        : (halfTermWeek ?? (termNumber == 3 ? 6 : 8));
+    final resolvedHalfTermWeek =
+        (rawHalfTerm != null && rawHalfTerm >= 1 && rawHalfTerm <= weeks) ? rawHalfTerm : null;
+    final validAssessmentWeeks = (assessmentWeeks ?? [weeks])
+        .where((w) => w >= 1 && w <= weeks)
+        .toList();
+    final resolvedAssessmentWeeks = validAssessmentWeeks.isNotEmpty ? validAssessmentWeeks : [weeks];
 
-    // 2. Fetch default global assessments (top 3)
-    final allAssessments = (await curriculum.getContentBankForSubStrand(subStrandId: 'any')).assessments;
-    final globalAssessments = allAssessments.where((a) => a.isGlobal).take(3).toList();
-    final List<String> defaultAssessmentIds = globalAssessments.map((a) => a.id).toList();
-    final List<String> defaultAssessmentNames = globalAssessments.map((a) => a.name).toList();
+    // 1. Resolve strands & sub-strands (use preloaded if available, else fetch from Supabase)
+    final strands = (preloadedStrands != null && preloadedStrands.isNotEmpty)
+        ? preloadedStrands
+        : await curriculum.getStrandsWithSubStrands(subject.id);
 
-    if (defaultAssessmentNames.isEmpty) {
-      defaultAssessmentNames.addAll([
-        'Oral Questions & Answers',
-        'Written Quizzes & Exercises',
-        'Observation & Class Presentation',
-      ]);
+    // Build fast lookup maps for strand & sub-strand resolution
+    final strandById = {for (final s in strands) s.id: s};
+    final subStrandById = <String, SubStrand>{};
+    for (final s in strands) {
+      for (final ss in s.subStrands) {
+        subStrandById[ss.id] = ss;
+      }
     }
 
     // Build slot list
@@ -287,43 +273,66 @@ class SchemeGenerator {
       s.week != resolvedHalfTermWeek && !resolvedAssessmentWeeks.contains(s.week)
     ).length;
 
-    // Determine sub-strands to include
-    final rawPlanEntries = <({Strand strand, SubStrand subStrand, int allocatedLessons, int offset})>[];
+    // Determine sub-strands to include (matches web buildSchemeRows)
+    final rawPlanEntries = <({
+      Strand strand,
+      SubStrand subStrand,
+      int allocatedLessons,
+      int offset,
+      int totalSubStrandLessons,
+    })>[];
 
     if (assignedSubStrands != null && assignedSubStrands.isNotEmpty) {
       for (final assign in assignedSubStrands) {
-        final strand = strands.firstWhere(
-          (s) => s.id == assign.strandId,
-          orElse: () => Strand(id: assign.strandId, subjectId: subject.id, name: 'Curriculum Strand'),
-        );
-        final subStrand = strand.subStrands.firstWhere(
-          (ss) => ss.id == assign.subStrandId,
-          orElse: () => SubStrand(id: assign.subStrandId, strandId: assign.strandId, name: 'Curriculum Topic', suggestedLessons: assign.allocatedLessons),
-        );
+        final strand = strandById[assign.strandId];
+        final subStrand = subStrandById[assign.subStrandId];
+        if (strand == null || subStrand == null) {
+          continue;
+        }
+        final totalSub = max(1, subStrand.suggestedLessons > 0 ? subStrand.suggestedLessons : assign.allocatedLessons);
         rawPlanEntries.add((
           strand: strand,
           subStrand: subStrand,
-          allocatedLessons: assign.allocatedLessons,
+          allocatedLessons: max(1, assign.allocatedLessons),
           offset: assign.lessonOffset,
+          totalSubStrandLessons: totalSub,
         ));
       }
-    } else {
-      // Single term: use all available strands/sub-strands
-      for (final strand in strands) {
-        for (final subStrand in strand.subStrands) {
-          final suggested = max(1, subStrand.suggestedLessons > 0 ? subStrand.suggestedLessons : 3);
-          rawPlanEntries.add((
-            strand: strand,
-            subStrand: subStrand,
-            allocatedLessons: suggested,
-            offset: 0,
-          ));
-        }
+    } else if (strands.isNotEmpty) {
+      // Auto-distribute across 3 terms matching web when no custom assignments passed
+      final strandsMap = strands.map((s) => s.toJson()).toList();
+      final subStrandsMap = <Map<String, dynamic>>[
+        for (final s in strands)
+          for (final ss in s.subStrands) ss.toJson(),
+      ];
+      final defaultCaps = [
+        TermCapacity(termNumber: 1, totalLessons: termNumber == 1 ? slots.length : 65),
+        TermCapacity(termNumber: 2, totalLessons: termNumber == 2 ? slots.length : 70),
+        TermCapacity(termNumber: 3, totalLessons: termNumber == 3 ? slots.length : 45),
+      ];
+      final distributed = autoDistributeSubStrandsToTerms(
+        strands: strandsMap,
+        subStrands: subStrandsMap,
+        termCapacities: defaultCaps,
+      );
+      final termAssigns = distributed[termNumber] ?? [];
+      for (final assign in termAssigns) {
+        final strand = strandById[assign.strandId];
+        final subStrand = subStrandById[assign.subStrandId];
+        if (strand == null || subStrand == null) continue;
+        final totalSub = max(1, subStrand.suggestedLessons > 0 ? subStrand.suggestedLessons : assign.allocatedLessons);
+        rawPlanEntries.add((
+          strand: strand,
+          subStrand: subStrand,
+          allocatedLessons: max(1, assign.allocatedLessons),
+          offset: assign.lessonOffset,
+          totalSubStrandLessons: totalSub,
+        ));
       }
     }
 
-    // Guarantee schemes are NEVER empty: fallback to core CBC strands if subject has no rows
-    if (rawPlanEntries.isEmpty) {
+    // Fallback to offline seed strands ONLY if Supabase is not initialized
+    if (rawPlanEntries.isEmpty && !SupabaseService.instance.isInitialized) {
       final fallbackStrands = SeedData.defaultStrands;
       for (final strand in fallbackStrands) {
         for (final subStrand in strand.subStrands) {
@@ -333,18 +342,25 @@ class SchemeGenerator {
             subStrand: subStrand,
             allocatedLessons: suggested,
             offset: 0,
+            totalSubStrandLessons: suggested,
           ));
         }
       }
     }
 
-    // Section 5.3: Zero Blank Slots & Proportional Scaling
+    // Section 5.3: Zero Blank Slots & Proportional Scaling (matches web buildSchemeRows)
     var scaledPlanEntries = rawPlanEntries;
     final initialLessonsSum = rawPlanEntries.fold<int>(0, (s, e) => s + e.allocatedLessons);
 
     if (initialLessonsSum > 0 && regularSlotsCount > 0) {
       var assignedSum = 0;
-      final tempScaled = <({Strand strand, SubStrand subStrand, int allocatedLessons, int offset})>[];
+      final tempScaled = <({
+        Strand strand,
+        SubStrand subStrand,
+        int allocatedLessons,
+        int offset,
+        int totalSubStrandLessons,
+      })>[];
 
       for (final e in rawPlanEntries) {
         final proportional = ((e.allocatedLessons / initialLessonsSum) * regularSlotsCount).round().clamp(1, 999);
@@ -354,6 +370,7 @@ class SchemeGenerator {
           subStrand: e.subStrand,
           allocatedLessons: proportional,
           offset: e.offset,
+          totalSubStrandLessons: e.totalSubStrandLessons,
         ));
       }
 
@@ -367,6 +384,7 @@ class SchemeGenerator {
             subStrand: cur.subStrand,
             allocatedLessons: cur.allocatedLessons + 1,
             offset: cur.offset,
+            totalSubStrandLessons: cur.totalSubStrandLessons,
           );
           diff -= 1;
         } else if (cur.allocatedLessons > 1) {
@@ -375,6 +393,7 @@ class SchemeGenerator {
             subStrand: cur.subStrand,
             allocatedLessons: cur.allocatedLessons - 1,
             offset: cur.offset,
+            totalSubStrandLessons: cur.totalSubStrandLessons,
           );
           diff += 1;
         }
@@ -384,15 +403,20 @@ class SchemeGenerator {
       scaledPlanEntries = tempScaled;
     }
 
-    // Pre-fetch content banks for all sub-strands
-    final bankMap = <String, SubStrandBank>{};
-    for (final entry in scaledPlanEntries) {
-      if (!bankMap.containsKey(entry.subStrand.id)) {
-        bankMap[entry.subStrand.id] = await curriculum.getContentBankForSubStrand(
-          subStrandId: entry.subStrand.id,
-          referenceBookId: referenceBook?.id,
-        );
-      }
+    // 2. Bulk-fetch content banks & global assessment methods in 5 parallel queries (matches web!)
+    final allSubStrandIds = scaledPlanEntries.map((e) => e.subStrand.id).toSet().toList();
+    final bulkBank = await curriculum.getBulkContentBankForSubStrands(allSubStrandIds);
+
+    final globalAssessments = bulkBank.assessments.where((a) => a.isGlobal).take(3).toList();
+    final List<String> defaultAssessmentIds = globalAssessments.map((a) => a.id).toList();
+    final List<String> defaultAssessmentNames = globalAssessments.map((a) => a.name).toList();
+
+    if (defaultAssessmentNames.isEmpty) {
+      defaultAssessmentNames.addAll([
+        'Observation',
+        'Oral questions',
+        'Written exercises',
+      ]);
     }
 
     final List<SchemeRow> generatedRows = [];
@@ -401,10 +425,41 @@ class SchemeGenerator {
 
     for (int slotIdx = 0; slotIdx < totalSlots; slotIdx++) {
       final slotInfo = CalendarUtils.getWeekAndLesson(slotIdx, lpw);
-      final isHalfTerm = slotInfo.week == resolvedHalfTermWeek;
+      final isHalfTerm = resolvedHalfTermWeek != null && slotInfo.week == resolvedHalfTermWeek;
       final isAssessment = resolvedAssessmentWeeks.contains(slotInfo.week);
 
-      // Section 5.4: Ministry Milestone Rows
+      // 1. Combined Mid-Term Break + Assessment Week (matches web)
+      if (isHalfTerm && isAssessment) {
+        generatedRows.add(
+          SchemeRow(
+            id: 'guest-${_uuid.v4()}-r$slotIdx',
+            weekNumber: slotInfo.week,
+            lessonNumber: slotInfo.lesson,
+            strandId: null,
+            subStrandId: null,
+            customStrand: 'MID-TERM & ASSESSMENT',
+            customSubStrand: 'MID-TERM & ASSESSMENT',
+            strandName: 'MID-TERM & ASSESSMENT',
+            subStrandName: 'MID-TERM & ASSESSMENT',
+            learningOutcomeIds: [],
+            keyInquiryQuestionIds: [],
+            learningExperienceIds: [],
+            learningResourceIds: [],
+            assessmentMethodIds: [],
+            learningOutcomes: ['MID-TERM & ASSESSMENT'],
+            keyInquiryQuestions: ['MID-TERM & ASSESSMENT'],
+            learningExperiences: ['MID-TERM & ASSESSMENT'],
+            learningResources: ['MID-TERM & ASSESSMENT'],
+            assessmentMethods: ['MID-TERM & ASSESSMENT'],
+            reflections: 'MID-TERM & ASSESSMENT',
+            position: slotIdx,
+            milestoneType: MilestoneType.halfTerm,
+          ),
+        );
+        continue;
+      }
+
+      // 2. Half Term Week (matches web)
       if (isHalfTerm) {
         generatedRows.add(
           SchemeRow(
@@ -413,19 +468,21 @@ class SchemeGenerator {
             lessonNumber: slotInfo.lesson,
             strandId: null,
             subStrandId: null,
-            strandName: 'HALF TERM BREAK',
-            subStrandName: 'MID-TERM BREAK',
+            customStrand: 'MID-TERM',
+            customSubStrand: 'MID-TERM',
+            strandName: 'MID-TERM',
+            subStrandName: 'MID-TERM',
             learningOutcomeIds: [],
             keyInquiryQuestionIds: [],
             learningExperienceIds: [],
             learningResourceIds: [],
             assessmentMethodIds: [],
-            learningOutcomes: ['Mid-Term Break'],
-            keyInquiryQuestions: [],
-            learningExperiences: [],
-            learningResources: [],
-            assessmentMethods: [],
-            reflections: 'HALF TERM BREAK',
+            learningOutcomes: ['MID-TERM'],
+            keyInquiryQuestions: ['MID-TERM'],
+            learningExperiences: ['MID-TERM'],
+            learningResources: ['MID-TERM'],
+            assessmentMethods: ['MID-TERM'],
+            reflections: 'MID-TERM',
             position: slotIdx,
             milestoneType: MilestoneType.halfTerm,
           ),
@@ -433,6 +490,7 @@ class SchemeGenerator {
         continue;
       }
 
+      // 3. Assessment Week (matches web)
       if (isAssessment) {
         generatedRows.add(
           SchemeRow(
@@ -441,19 +499,21 @@ class SchemeGenerator {
             lessonNumber: slotInfo.lesson,
             strandId: null,
             subStrandId: null,
-            strandName: 'ASSESSMENT & REVISION',
-            subStrandName: 'END OF TERM EVALUATION',
+            customStrand: 'ASSESSMENT',
+            customSubStrand: 'ASSESSMENT',
+            strandName: 'ASSESSMENT',
+            subStrandName: 'ASSESSMENT',
             learningOutcomeIds: [],
             keyInquiryQuestionIds: [],
             learningExperienceIds: [],
             learningResourceIds: [],
-            assessmentMethodIds: defaultAssessmentIds,
-            learningOutcomes: formatOutcomes(['Revise, consolidate, and assess key competencies learned throughout the term.']),
-            keyInquiryQuestions: formatQuestions(['What learning concepts have been mastered?']),
-            learningExperiences: formatBullets(['Learners take end of term assessment tests, review portfolios, and self-evaluate.']),
-            learningResources: formatBullets(['Assessment papers, Questionnaires, Rubrics, Learners portfolios']),
-            assessmentMethods: formatBullets(defaultAssessmentNames),
-            reflections: 'ASSESSMENT / EVALUATION',
+            assessmentMethodIds: [],
+            learningOutcomes: ['ASSESSMENT'],
+            keyInquiryQuestions: ['ASSESSMENT'],
+            learningExperiences: ['ASSESSMENT'],
+            learningResources: ['ASSESSMENT'],
+            assessmentMethods: ['ASSESSMENT'],
+            reflections: 'ASSESSMENT',
             position: slotIdx,
             milestoneType: MilestoneType.assessment,
           ),
@@ -461,9 +521,8 @@ class SchemeGenerator {
         continue;
       }
 
-      // Regular Teaching Slot
+      // 4. Regular Teaching Slot
       if (scaledPlanEntries.isEmpty) {
-        // Fallback when no curriculum data exists
         generatedRows.add(
           SchemeRow(
             id: 'guest-${_uuid.v4()}-r$slotIdx',
@@ -471,17 +530,19 @@ class SchemeGenerator {
             lessonNumber: slotInfo.lesson,
             strandId: null,
             subStrandId: null,
-            strandName: 'General Learning',
-            subStrandName: 'Core Competencies',
+            customStrand: 'REVISION',
+            customSubStrand: 'PRACTICE & REVISION',
+            strandName: 'REVISION',
+            subStrandName: 'PRACTICE & REVISION',
             learningOutcomeIds: [],
             keyInquiryQuestionIds: [],
             learningExperienceIds: [],
             learningResourceIds: [],
             assessmentMethodIds: defaultAssessmentIds,
-            learningOutcomes: formatOutcomes(['Identify and apply core competencies.']),
-            keyInquiryQuestions: formatQuestions(['How is this applied?']),
-            learningExperiences: formatBullets(['Learners engage in interactive learning activities.']),
-            learningResources: formatBullets(['Textbooks, Charts, Realia']),
+            learningOutcomes: formatOutcomes(['REVISION']),
+            keyInquiryQuestions: formatQuestions(['REVISION']),
+            learningExperiences: formatBullets(['Collaborative problem solving and remedial exercises.']),
+            learningResources: formatBullets(['Reference books, practice worksheets']),
             assessmentMethods: formatBullets(defaultAssessmentNames),
             reflections: '',
             position: slotIdx,
@@ -507,40 +568,29 @@ class SchemeGenerator {
 
       final strand = currentEntry.strand;
       final subStrand = currentEntry.subStrand;
-      final totalLessonsForSub = currentEntry.allocatedLessons;
+      final totalLessonsForSub = currentEntry.totalSubStrandLessons;
       final effectiveLessonIdx = currentEntry.offset + lessonInCurrentSubStrand;
 
-      final bank = bankMap[subStrand.id] ?? (
-        outcomes: <LearningOutcome>[],
-        questions: <KeyInquiryQuestion>[],
-        experiences: <LearningExperience>[],
-        resources: <LearningResource>[],
-        assessments: <AssessmentMethod>[],
+      final outcomes = filterByBook<LearningOutcome>(
+        bulkBank.outcomesBySubStrand[subStrand.id] ?? const [],
+        referenceBook?.id,
+        (o) => o.referenceBookId,
       );
-
-      var outcomes = bank.outcomes;
-      if (referenceBook != null && referenceBook.id.isNotEmpty) {
-        final specific = outcomes.where((o) => o.referenceBookId == referenceBook.id).toList();
-        if (specific.isNotEmpty) outcomes = specific;
-      }
-
-      var questions = bank.questions;
-      if (referenceBook != null && referenceBook.id.isNotEmpty) {
-        final specific = questions.where((q) => q.referenceBookId == referenceBook.id).toList();
-        if (specific.isNotEmpty) questions = specific;
-      }
-
-      var experiences = bank.experiences;
-      if (referenceBook != null && referenceBook.id.isNotEmpty) {
-        final specific = experiences.where((e) => e.referenceBookId == referenceBook.id).toList();
-        if (specific.isNotEmpty) experiences = specific;
-      }
-
-      var resources = bank.resources;
-      if (referenceBook != null && referenceBook.id.isNotEmpty) {
-        final specific = resources.where((r) => r.referenceBookId == referenceBook.id).toList();
-        if (specific.isNotEmpty) resources = specific;
-      }
+      final questions = filterByBook<KeyInquiryQuestion>(
+        bulkBank.questionsBySubStrand[subStrand.id] ?? const [],
+        referenceBook?.id,
+        (q) => q.referenceBookId,
+      );
+      final experiences = filterByBook<LearningExperience>(
+        bulkBank.experiencesBySubStrand[subStrand.id] ?? const [],
+        referenceBook?.id,
+        (e) => e.referenceBookId,
+      );
+      final resources = filterByBook<LearningResource>(
+        bulkBank.resourcesBySubStrand[subStrand.id] ?? const [],
+        referenceBook?.id,
+        (r) => r.referenceBookId,
+      );
 
       final resourceIds = resources.map((r) => r.id).toList();
       final resourceTexts = formatBullets(resources.map((r) => r.title).toList());
@@ -699,6 +749,7 @@ class SchemeGenerator {
     String pacingMode = 'progressive',
     Map<int, List<TermSubStrandAssignment>>? customAssignments,
     Map<int, TermSettings>? customTermSettings,
+    List<Strand>? preloadedStrands,
     String? schoolName,
     String? teacherName,
     String? tscNumber,
@@ -708,12 +759,16 @@ class SchemeGenerator {
     final lpw = lessonsPerWeek > 0 ? lessonsPerWeek : 5;
     final sharedBundleId = 'bundle-${_uuid.v4()}';
 
+    // Load strands once for the whole bundle
+    final strands = (preloadedStrands != null && preloadedStrands.isNotEmpty)
+        ? preloadedStrands
+        : await curriculum.getStrandsWithSubStrands(subject.id);
+
     // 1. Resolve sub-strand distribution
     Map<int, List<TermSubStrandAssignment>> distribution;
     if (customAssignments != null && customAssignments.isNotEmpty) {
       distribution = customAssignments;
     } else {
-      final strands = await curriculum.getStrandsWithSubStrands(subject.id);
       final strandsMap = strands.map((s) => s.toJson()).toList();
       final subStrandsMap = <Map<String, dynamic>>[];
       for (final s in strands) {
@@ -753,8 +808,10 @@ class SchemeGenerator {
       lessonsPerWeek: t1Lpw,
       pacingMode: pacingMode,
       halfTermWeek: t1Settings != null ? (t1Settings.includeHalfTerm ? t1Settings.halfTermWeek : null) : 8,
+      halfTermExplicitlySet: t1Settings != null,
       assessmentWeeks: t1Settings?.assessmentWeeks ?? [t1Weeks],
       assignedSubStrands: distribution[1] ?? [],
+      preloadedStrands: strands,
       bundleId: sharedBundleId,
       bundleTerms: bundleTerms,
       schoolName: schoolName,
@@ -776,8 +833,10 @@ class SchemeGenerator {
       lessonsPerWeek: t2Lpw,
       pacingMode: pacingMode,
       halfTermWeek: t2Settings != null ? (t2Settings.includeHalfTerm ? t2Settings.halfTermWeek : null) : 8,
+      halfTermExplicitlySet: t2Settings != null,
       assessmentWeeks: t2Settings?.assessmentWeeks ?? [t2Weeks],
       assignedSubStrands: distribution[2] ?? [],
+      preloadedStrands: strands,
       bundleId: sharedBundleId,
       bundleTerms: bundleTerms,
       schoolName: schoolName,
@@ -799,8 +858,10 @@ class SchemeGenerator {
       lessonsPerWeek: t3Lpw,
       pacingMode: pacingMode,
       halfTermWeek: t3Settings != null ? (t3Settings.includeHalfTerm ? t3Settings.halfTermWeek : null) : 6,
+      halfTermExplicitlySet: t3Settings != null,
       assessmentWeeks: t3Settings?.assessmentWeeks ?? [t3Weeks],
       assignedSubStrands: distribution[3] ?? [],
+      preloadedStrands: strands,
       bundleId: sharedBundleId,
       bundleTerms: bundleTerms,
       schoolName: schoolName,

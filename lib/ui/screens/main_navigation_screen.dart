@@ -99,8 +99,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             elevation: 0,
             items: const [
               BottomNavigationBarItem(
-                icon: Icon(Icons.auto_awesome_outlined),
-                activeIcon: Icon(Icons.auto_awesome_rounded),
+                icon: Icon(Icons.note_add_outlined),
+                activeIcon: Icon(Icons.note_add_rounded),
                 label: 'Generator',
               ),
               BottomNavigationBarItem(

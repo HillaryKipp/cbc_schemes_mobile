@@ -13,6 +13,7 @@ import '../../../services/scheme_generator.dart';
 import '../../../services/seed_data.dart';
 import '../../../state/scheme_editor_provider.dart';
 import '../../../state/scheme_list_provider.dart';
+import '../../widgets/app_preloader.dart';
 import '../../widgets/whatsapp_support_button.dart';
 import '../preview/scheme_preview_screen.dart';
 import '../generate/widgets/term_calendar_customizer.dart';
@@ -56,6 +57,7 @@ class HomeScreenState extends State<HomeScreen> {
   late Map<int, TermSettings> _termSettings;
 
   bool _isLoadingSubjects = false;
+  bool _isGenerating = false;
 
   // School & Teacher Profile Controllers
   final _schoolController = TextEditingController();
@@ -243,21 +245,33 @@ class HomeScreenState extends State<HomeScreen> {
     required String subjectKeyword,
     required String term,
   }) async {
-    final normalizedKey = gradeId.replaceAll('-', ' ').toLowerCase();
-    final grade = _grades.firstWhere(
-      (g) => g.id == gradeId || g.name.toLowerCase() == normalizedKey,
-      orElse: () => _grades.first,
+    if (_grades.isEmpty) return;
+    await AppPreloader.run(
+      context,
+      message: 'Loading learning area...',
+      subtitle: 'Fetching strands & sub-strands',
+      action: () async {
+        final normalizedKey = gradeId.replaceAll('-', ' ').toLowerCase();
+        final grade = _grades.firstWhere(
+          (g) => g.id == gradeId || g.name.toLowerCase() == normalizedKey,
+          orElse: () => _grades.first,
+        );
+        await _onGradeChanged(grade);
+        if (_subjects.isNotEmpty) {
+          final matchSubject = _subjects.firstWhere(
+            (s) => s.name.toLowerCase().contains(subjectKeyword.toLowerCase()),
+            orElse: () => _subjects.first,
+          );
+          if (mounted) {
+            setState(() => _selectedSubject = matchSubject);
+          }
+          await _loadStrandsForSubject(matchSubject);
+        }
+        if (mounted) {
+          _onTermChanged(term);
+        }
+      },
     );
-    await _onGradeChanged(grade);
-    if (_subjects.isNotEmpty) {
-      final matchSubject = _subjects.firstWhere(
-        (s) => s.name.toLowerCase().contains(subjectKeyword.toLowerCase()),
-        orElse: () => _subjects.first,
-      );
-      setState(() => _selectedSubject = matchSubject);
-      await _loadStrandsForSubject(matchSubject);
-    }
-    _onTermChanged(term);
   }
 
   void _saveTeacherProfile() {
@@ -270,6 +284,7 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
   void _startGeneration() async {
+    if (_isGenerating) return;
     if (_selectedGrade == null || _selectedSubject == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select a grade and subject')),
@@ -280,6 +295,7 @@ class HomeScreenState extends State<HomeScreen> {
     _saveTeacherProfile();
 
     setState(() {
+      _isGenerating = true;
       _currentStep = 4;
       _completedTaskCount = 0;
     });
@@ -324,7 +340,10 @@ class HomeScreenState extends State<HomeScreen> {
       context.read<SchemeEditorProvider>().setScheme(scheme);
       context.read<SchemeListProvider>().loadSchemes();
 
-      setState(() => _currentStep = 1);
+      setState(() {
+        _isGenerating = false;
+        _currentStep = 1;
+      });
 
       Navigator.push(
         context,
@@ -338,7 +357,10 @@ class HomeScreenState extends State<HomeScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error generating scheme: $e')),
       );
-      setState(() => _currentStep = 3);
+      setState(() {
+        _isGenerating = false;
+        _currentStep = 3;
+      });
     }
   }
 
@@ -356,7 +378,11 @@ class HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const Scaffold(
-        body: Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen)),
+        backgroundColor: AppTheme.surfaceBg,
+        body: AppLoadingView(
+          title: 'Loading CBC Curriculum',
+          subtitle: 'Fetching KICD grades and learning areas...',
+        ),
       );
     }
 
@@ -537,7 +563,7 @@ class HomeScreenState extends State<HomeScreen> {
         case 4:
         default:
           content = Icon(
-            Icons.auto_awesome_rounded,
+            Icons.description_rounded,
             size: 16,
             color: isCurrent ? Colors.white : const Color(0xFF9CA3AF),
           );
@@ -1091,17 +1117,26 @@ class HomeScreenState extends State<HomeScreen> {
           width: double.infinity,
           height: 50,
           child: ElevatedButton.icon(
-            onPressed: () {
-              if (_selectedGrade == null || _selectedSubject == null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Please select Grade and Learning Area')),
-                );
-                return;
-              }
-              setState(() => _currentStep = 2);
-            },
-            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-            label: const Text('Next: Timetable & Calendar', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            onPressed: (_isLoadingSubjects || _isLoadingStrands)
+                ? null
+                : () {
+                    if (_selectedGrade == null || _selectedSubject == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Please select Grade and Learning Area')),
+                      );
+                      return;
+                    }
+                    setState(() => _currentStep = 2);
+                  },
+            icon: (_isLoadingSubjects || _isLoadingStrands)
+                ? const AppButtonSpinner()
+                : const Icon(Icons.arrow_forward_rounded, size: 18),
+            label: Text(
+              (_isLoadingSubjects || _isLoadingStrands)
+                  ? 'Loading curriculum...'
+                  : 'Next: Timetable & Calendar',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            ),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.primaryGreen,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -1515,7 +1550,7 @@ class HomeScreenState extends State<HomeScreen> {
               flex: 2,
               child: ElevatedButton.icon(
                 onPressed: _startGeneration,
-                icon: const Icon(Icons.auto_awesome, size: 18),
+                icon: const Icon(Icons.note_add_rounded, size: 18),
                 label: const Text('Generate Scheme', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryGreen,

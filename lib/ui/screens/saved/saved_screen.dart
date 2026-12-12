@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../../core/config/theme.dart';
 import '../../../models/scheme.dart';
 import '../../../state/scheme_list_provider.dart';
+import '../../widgets/app_preloader.dart';
 import '../generate/generate_wizard_screen.dart';
 import '../preview/scheme_preview_screen.dart';
 
@@ -53,14 +54,20 @@ class SavedScreen extends StatelessWidget {
           ),
           actions: [
             IconButton(
-              icon: const Icon(Icons.refresh_rounded),
+              icon: listProvider.isLoading
+                  ? const AppButtonSpinner(color: AppTheme.primaryBlue, size: 18)
+                  : const Icon(Icons.refresh_rounded),
               tooltip: 'Refresh',
-              onPressed: () => listProvider.loadSchemes(),
+              onPressed: listProvider.isLoading ? null : () => listProvider.loadSchemes(),
             ),
           ],
         ),
         body: listProvider.isLoading
-            ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryBlue))
+            ? const AppLoadingView(
+                title: 'Loading Saved Schemes',
+                subtitle: 'Reading your stored schemes from device...',
+                color: AppTheme.primaryBlue,
+              )
             : RefreshIndicator(
                 onRefresh: () => listProvider.loadSchemes(),
                 child: allSchemes.isEmpty
@@ -210,12 +217,19 @@ class SavedScreen extends StatelessWidget {
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              listProvider.deleteScheme(scheme.id, isGuest: true);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Scheme deleted')),
+              await AppPreloader.run(
+                context,
+                message: 'Deleting scheme...',
+                color: AppTheme.errorRed,
+                action: () => listProvider.deleteScheme(scheme.id, isGuest: true),
               );
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Scheme deleted')),
+                );
+              }
             },
             child: const Text('Delete', style: TextStyle(color: AppTheme.errorRed, fontWeight: FontWeight.bold)),
           ),
@@ -263,7 +277,7 @@ class SavedScreen extends StatelessWidget {
                     );
                   }
                 },
-                icon: const Icon(Icons.auto_awesome, size: 18),
+                icon: const Icon(Icons.note_add_rounded, size: 18),
                 label: const Text('Create New Scheme', style: TextStyle(fontWeight: FontWeight.w700)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryBlue,

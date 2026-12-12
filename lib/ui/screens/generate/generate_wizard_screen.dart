@@ -14,6 +14,7 @@ import '../../../services/scheme_generator.dart';
 import '../../../state/scheme_editor_provider.dart';
 import '../../../state/scheme_list_provider.dart';
 import '../preview/scheme_preview_screen.dart';
+import '../../widgets/app_preloader.dart';
 import '../../widgets/whatsapp_support_button.dart';
 import 'widgets/scope_and_sequence_customizer.dart';
 import 'widgets/term_calendar_customizer.dart';
@@ -123,7 +124,11 @@ class _GenerateWizardScreenState extends State<GenerateWizardScreen> {
       if (_selectedSubject != null) {
         _referenceBooks = await _curriculum.getReferenceBooks(_selectedSubject!.id);
         _selectedBook = _referenceBooks.isNotEmpty ? _referenceBooks.first : null;
-        _strands = await _curriculum.getStrandsWithSubStrands(_selectedSubject!.id);
+        try {
+          _strands = await _curriculum.getStrandsWithSubStrands(_selectedSubject!.id);
+        } catch (e) {
+          _strands = [];
+        }
         _autoBalanceAssignments();
       }
     }
@@ -192,7 +197,12 @@ class _GenerateWizardScreenState extends State<GenerateWizardScreen> {
     });
 
     final books = await _curriculum.getReferenceBooks(subject.id);
-    final strands = await _curriculum.getStrandsWithSubStrands(subject.id);
+    List<Strand> strands = [];
+    try {
+      strands = await _curriculum.getStrandsWithSubStrands(subject.id);
+    } catch (e) {
+      strands = [];
+    }
     if (!mounted) return;
 
     setState(() {
@@ -248,6 +258,7 @@ class _GenerateWizardScreenState extends State<GenerateWizardScreen> {
           pacingMode: _pacingMode,
           customAssignments: _assignments,
           customTermSettings: _termSettings,
+          preloadedStrands: _strands,
           schoolName: _schoolController.text.trim(),
           teacherName: _teacherController.text.trim(),
           tscNumber: _tscController.text.trim(),
@@ -266,8 +277,10 @@ class _GenerateWizardScreenState extends State<GenerateWizardScreen> {
           lessonsPerWeek: curSettings.lessonsPerWeek,
           pacingMode: _pacingMode,
           halfTermWeek: curSettings.includeHalfTerm ? curSettings.halfTermWeek : null,
+          halfTermExplicitlySet: true,
           assessmentWeeks: curSettings.assessmentWeeks,
           assignedSubStrands: _assignments[_targetTermNumber] ?? [],
+          preloadedStrands: _strands,
           schoolName: _schoolController.text.trim(),
           teacherName: _teacherController.text.trim(),
           tscNumber: _tscController.text.trim(),
@@ -312,7 +325,11 @@ class _GenerateWizardScreenState extends State<GenerateWizardScreen> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const Scaffold(
-        body: Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen)),
+        backgroundColor: AppTheme.surfaceBg,
+        body: AppLoadingView(
+          title: 'Preparing Scheme Wizard',
+          subtitle: 'Loading curriculum strands and term settings...',
+        ),
       );
     }
 
@@ -1157,7 +1174,7 @@ class _GenerateWizardScreenState extends State<GenerateWizardScreen> {
             height: 50,
             child: ElevatedButton.icon(
               onPressed: _startGeneration,
-              icon: const Icon(Icons.auto_awesome, size: 20),
+              icon: const Icon(Icons.note_add_rounded, size: 20),
               label: Text(
                 _isFullYearBundle ? 'Generate 3-Term Scheme Bundle' : 'Generate ${curSettings.termName} Scheme',
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),

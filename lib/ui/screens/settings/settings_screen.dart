@@ -5,6 +5,7 @@ import '../../../core/config/theme.dart';
 import '../../../services/guest_storage_service.dart';
 import '../../../state/auth_provider.dart';
 import '../auth/auth_modal.dart';
+import 'privacy_policy_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -44,7 +45,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Teacher Profile saved! Will auto-fill upcoming schemes.')),
+      const SnackBar(
+          content:
+              Text('Teacher Profile saved! Will auto-fill upcoming schemes.')),
     );
   }
 
@@ -81,8 +84,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ? const Color(0xFFFEF3C7)
                             : AppTheme.primaryEmerald.withValues(alpha: 0.12),
                         child: Icon(
-                          authProvider.isAdmin ? Icons.admin_panel_settings_rounded : Icons.school_rounded,
-                          color: authProvider.isAdmin ? AppTheme.accentGold : AppTheme.primaryEmerald,
+                          authProvider.isAdmin
+                              ? Icons.admin_panel_settings_rounded
+                              : Icons.school_rounded,
+                          color: authProvider.isAdmin
+                              ? AppTheme.accentGold
+                              : AppTheme.primaryEmerald,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -91,14 +98,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              authProvider.isAdmin ? 'Administrator' : 'Teacher Mode',
-                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textDark),
+                              authProvider.isAdmin
+                                  ? 'Administrator'
+                                  : 'Teacher Mode',
+                              style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.textDark),
                             ),
                             Text(
                               authProvider.isAdmin
                                   ? authProvider.userEmail
                                   : 'Schemes saved locally on device (no account needed)',
-                              style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
+                              style: const TextStyle(
+                                  fontSize: 12.5, color: AppTheme.textMuted),
                             ),
                           ],
                         ),
@@ -111,12 +124,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: authProvider.isAdmin
                         ? OutlinedButton.icon(
                             onPressed: () => authProvider.signOut(),
-                            icon: const Icon(Icons.logout, size: 18, color: AppTheme.errorRed),
-                            label: const Text('Sign Out (Admin)', style: TextStyle(color: AppTheme.errorRed)),
+                            icon: const Icon(Icons.logout,
+                                size: 18, color: AppTheme.errorRed),
+                            label: const Text('Sign Out (Admin)',
+                                style: TextStyle(color: AppTheme.errorRed)),
                           )
                         : OutlinedButton.icon(
                             onPressed: () => AuthModal.show(context),
-                            icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
+                            icon: const Icon(
+                                Icons.admin_panel_settings_outlined,
+                                size: 18),
                             label: const Text('Administrator Login'),
                           ),
                   ),
@@ -128,9 +145,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 20),
 
           // Default Teacher Profile Prefills
-          const Text('Default Scheme Cover Details', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const Text('Default Scheme Cover Details',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          const Text('These details will automatically prefill every new scheme you generate.', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+          const Text(
+              'These details will automatically prefill every new scheme you generate.',
+              style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
           const SizedBox(height: 10),
 
           Card(
@@ -197,15 +217,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.info_outline, color: AppTheme.primaryEmerald),
+                  leading: const Icon(Icons.info_outline,
+                      color: AppTheme.primaryEmerald),
                   title: const Text('About CBC Schemes of Work'),
-                  subtitle: const Text('Version ${AppConfig.appVersion} • Kenyan CBC Standard'),
+                  subtitle: const Text(
+                      'Version ${AppConfig.appVersion} • Kenyan CBC Standard'),
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  leading: const Icon(Icons.support_agent_outlined, color: AppTheme.primaryEmerald),
+                  leading: const Icon(Icons.support_agent_outlined,
+                      color: AppTheme.primaryEmerald),
                   title: const Text('Support Email'),
                   subtitle: const Text(AppConfig.supportEmail),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.privacy_tip_outlined,
+                      color: AppTheme.primaryEmerald),
+                  title: const Text('Privacy Policy'),
+                  subtitle: const Text('How we handle your data'),
+                  trailing: const Icon(Icons.arrow_forward_ios,
+                      size: 14, color: AppTheme.textMuted),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (ctx) => const PrivacyPolicyScreen()),
+                  ),
                 ),
               ],
             ),
